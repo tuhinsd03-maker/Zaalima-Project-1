@@ -1,0 +1,21 @@
+{
+  "name": "zalima-main",
+  "version": "0.1.0",
+  "description": "Project 1: Distributed Workflow & Saga Engine - Runtime Sandbox & Reliability module",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "demo": "tsx src/demo.ts"
+  },
+  "dependencies": {
+    "isolated-vm": "^5.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}
