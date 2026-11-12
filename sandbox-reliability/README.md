@@ -6,8 +6,8 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 ## Scope
 | Piece | Status |
 |---|---|
-| Isolated runtime sandbox (`isolated-vm`) | Day 1 (basics) |
-| Sandbox security tests | Day 2 |
+| Isolated runtime sandbox (`isolated-vm`) | Day 1 done |
+| Sandbox security tests + safe `log()` | Day 2 done |
 | Configurable retry policies | Day 3 |
 | Dead-letter queue (DLQ) | Day 4 |
 | Failure-recovery tests and docs | Day 5 |
