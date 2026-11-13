@@ -1,3 +1,4 @@
+import { StepError, executeWithRetry } from "./retry/retry.js";
 import { runUserScript } from "./sandbox/runUserScript.js";
 
 const input = { name: "Asha", email: "asha@example.com", password: "secret" };
@@ -21,6 +22,27 @@ async function main() {
   console.log(
     await runUserScript('return "x".repeat(200000);', input, {
       maxOutputBytes: 1000,
+    }),
+  );
+
+  console.log("\n5) Email API fails twice, then succeeds (retry):");
+  let emailTries = 0;
+  console.log(
+    await executeWithRetry(
+      async (attempt) => {
+        emailTries = attempt;
+        if (attempt < 3) throw new StepError("email api down", 503);
+        return "welcome email sent";
+      },
+      { maxAttempts: 4, baseDelayMs: 1, maxDelayMs: 8 },
+    ),
+  );
+  console.log("attempts used:", emailTries);
+
+  console.log("\n6) Bad email (400) is not retried:");
+  console.log(
+    await executeWithRetry(async () => {
+      throw new StepError("invalid email", 400);
     }),
   );
 }

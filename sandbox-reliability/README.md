@@ -8,7 +8,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 |---|---|
 | Isolated runtime sandbox (`isolated-vm`) | Day 1 done |
 | Sandbox security tests + safe `log()` | Day 2 done |
-| Configurable retry policies | Day 3 |
+| Configurable retry policies | Day 3 done |
 | Dead-letter queue (DLQ) | Day 4 |
 | Failure-recovery tests and docs | Day 5 |
 
@@ -26,6 +26,12 @@ import { runUserScript } from "./src/sandbox/runUserScript.js";
 const r = await runUserScript("return { n: input.n * 2 };", { n: 21 });
 // { ok: true, result: { n: 42 }, durationMs: ... }
 ```
+
+## Why retry
+A welcome-email API can fail for a few seconds and then recover.
+`executeWithRetry` tries again only for transient errors (429, 5xx, network),
+waiting longer each time (exponential backoff with jitter).
+A 400 or 404 fails once, because repeating it will not help.
 
 ## Commands
 ```
