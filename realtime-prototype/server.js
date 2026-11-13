@@ -8,16 +8,32 @@ console.log("WebSocket Server running on port 8080");
 
 server.on("connection", (socket) => {
     console.log("Client connected!");
+    socket.isAlive = true;
 
-    socket.send(JSON.stringify({
-        type: "CONNECTION",
-        message: "Connected to Workflow Server",
-        timestamp: new Date().toISOString()
-    }));
+socket.on("pong", () => {
+    socket.isAlive = true;
+    console.log("Pong received! Client is active.");
+});
 
     socket.on("message", (data) => {
         try {
             const event = JSON.parse(data.toString());
+
+            // Validate required fields
+            if (
+                !event.eventId ||
+                !event.workflowId ||
+                !event.type ||
+                !event.status
+            ) {
+                socket.send(JSON.stringify({
+                    type: "ERROR",
+                    message: "Missing required fields: eventId, workflowId, type, status"
+                }));
+
+                console.log("Invalid event rejected");
+                return;
+            }
 
             const receivedAt = new Date();
 
@@ -39,12 +55,12 @@ server.on("connection", (socket) => {
             }));
 
         } catch (error) {
-            console.log("Invalid workflow event:", error.message);
-
             socket.send(JSON.stringify({
                 type: "ERROR",
-                message: "Invalid workflow event"
+                message: "Invalid workflow event JSON"
             }));
+
+            console.log("Invalid JSON:", error.message);
         }
     });
 
@@ -52,3 +68,17 @@ server.on("connection", (socket) => {
         console.log("Client disconnected!");
     });
 });
+
+// Heartbeat: check client connection every 5 seconds
+setInterval(() => {
+    server.clients.forEach((socket) => {
+        if (socket.isAlive === false) {
+            console.log("Client not responding. Terminating connection.");
+            return socket.terminate();
+        }
+
+        socket.isAlive = false;
+        socket.ping();
+        console.log("Ping sent to client.");
+    });
+}, 5000);
