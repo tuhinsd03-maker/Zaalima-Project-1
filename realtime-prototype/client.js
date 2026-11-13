@@ -55,3 +55,7 @@ client.on("message", (data) => {
 client.on("error", (error) => {
     console.log("WebSocket Error:", error.message);
 });
+
+client.on("ping", () => {
+    console.log("Ping received from server!");
+});
