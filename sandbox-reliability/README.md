@@ -10,7 +10,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Sandbox security tests + safe `log()` | Day 2 done |
 | Configurable retry policies | Day 3 done |
 | Dead-letter queue (DLQ) | Day 4 done |
-| Failure-recovery tests and docs | Day 5 |
+| Failure-recovery tests and docs | Day 5 done |
 
 ## Why a sandbox
 Users write their own transformation scripts inside workflow nodes.
@@ -37,6 +37,7 @@ A 400 or 404 fails once, because repeating it will not help.
 After the last retry, the failed job is saved with its payload, error, and attempt count.
 It is not dropped. An admin can replay it or discard it.
 Adding it records a `step.dead` event, which tells the saga to undo earlier steps.
+The full behavior is written in `docs/failure-recovery.md`.
 
 ## Commands
 ```
