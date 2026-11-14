@@ -9,7 +9,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Isolated runtime sandbox (`isolated-vm`) | Day 1 done |
 | Sandbox security tests + safe `log()` | Day 2 done |
 | Configurable retry policies | Day 3 done |
-| Dead-letter queue (DLQ) | Day 4 |
+| Dead-letter queue (DLQ) | Day 4 done |
 | Failure-recovery tests and docs | Day 5 |
 
 ## Why a sandbox
@@ -32,6 +32,11 @@ A welcome-email API can fail for a few seconds and then recover.
 `executeWithRetry` tries again only for transient errors (429, 5xx, network),
 waiting longer each time (exponential backoff with jitter).
 A 400 or 404 fails once, because repeating it will not help.
+
+## Why a dead-letter queue
+After the last retry, the failed job is saved with its payload, error, and attempt count.
+It is not dropped. An admin can replay it or discard it.
+Adding it records a `step.dead` event, which tells the saga to undo earlier steps.
 
 ## Commands
 ```

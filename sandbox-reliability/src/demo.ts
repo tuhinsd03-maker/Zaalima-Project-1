@@ -1,3 +1,5 @@
+import { DeadLetterQueue } from "./dlq/deadLetterQueue.js";
+import { runStepWithRecovery } from "./executeStep.js";
 import { StepError, executeWithRetry } from "./retry/retry.js";
 import { runUserScript } from "./sandbox/runUserScript.js";
 
@@ -45,6 +47,26 @@ async function main() {
       throw new StepError("invalid email", 400);
     }),
   );
+
+  console.log("\n7) Email keeps failing, so the job goes to the DLQ:");
+  const dlq = new DeadLetterQueue();
+  console.log(
+    await runStepWithRecovery(
+      {
+        tenantId: "acme",
+        workflowRunId: "run_1",
+        nodeId: "send-welcome-email",
+        payload: { email: "asha@example.com" },
+      },
+      async () => {
+        throw new StepError("email api down", 503);
+      },
+      dlq,
+      { maxAttempts: 3, baseDelayMs: 1, maxDelayMs: 4 },
+    ),
+  );
+  console.log("dead letters:", dlq.list("acme"));
+  console.log("saga event:", dlq.events.map((event) => event.type));
 }
 
 main();
