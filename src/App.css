@@ -430,3 +430,154 @@ footer {
 .workflow-symbol i {
   font-size: 20px;
 }
+/*Left Side Node Library Sidebar css */
+
+.workflow-builder {
+  display: flex;
+  width: 100%;
+  height: 600px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.node-sidebar {
+  width: 220px;
+  min-width: 220px;
+  padding: 18px;
+  background: #f8f9fc;
+  border-right: 1px solid #e5e7eb;
+}
+
+.node-sidebar h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #20243a;
+}
+
+.node-sidebar-description {
+  margin: 0 0 20px;
+  font-size: 12px;
+  color: #7b8193;
+}
+
+.node-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.node-library-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 9px;
+  color: #34384b;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: grab;
+  transition: 0.2s ease;
+}
+
+.node-library-item:hover {
+  border-color: #7564e8;
+  background: #f4f2ff;
+  transform: translateX(3px);
+}
+
+.node-library-icon {
+  font-size: 19px;
+}
+
+.workflow-canvas-area {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+/* custom node css start */
+
+.custom-workflow-node {
+  min-width: 190px;
+  padding: 14px 18px;
+  background: #ffffff;
+  border: 1px solid #dcd8f5;
+  border-left: 5px solid #7564e8;
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  color: #20243a;
+}
+
+.custom-node-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.custom-node-content strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.custom-node-content span {
+  font-size: 11px;
+  color: #8b90a0;
+}
+
+.custom-workflow-node .react-flow__handle {
+  width: 9px;
+  height: 9px;
+  background: #7564e8;
+  border: 2px solid #ffffff;
+}
+/* conditionbranchlabels*/
+
+.custom-workflow-node {
+  position: relative;
+}
+
+.condition-branch-labels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -22px;
+  display: flex;
+  justify-content: space-around;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.condition-branch-labels span:first-child {
+  color: #16a34a;
+}
+
+.condition-branch-labels span:last-child {
+  color: #dc2626;
+}
+
+.condition-branch-labels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -22px;
+  display: flex;
+  justify-content: space-around;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.condition-branch-labels span:first-child {
+  color: #16a34a;
+}
+
+.condition-branch-labels span:last-child {
+  color: #dc2626;
+}
+.react-flow__edge-interaction {
+  stroke-width: 40px !important;
+}
