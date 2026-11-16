@@ -1,6 +1,7 @@
 import { DeadLetterQueue } from "./dlq/deadLetterQueue.js";
 import { runStepWithRecovery } from "./executeStep.js";
 import { StepError, executeWithRetry } from "./retry/retry.js";
+import { runOnboardingSaga } from "./saga/onboarding.js";
 import { runUserScript } from "./sandbox/runUserScript.js";
 
 const input = { name: "Asha", email: "asha@example.com", password: "secret" };
@@ -67,6 +68,15 @@ async function main() {
   );
   console.log("dead letters:", dlq.list("acme"));
   console.log("saga event:", dlq.events.map((event) => event.type));
+
+  console.log("\n8) Saga happy path (account → email → department):");
+  console.log(
+    await runOnboardingSaga({
+      employeeName: "Asha Khan",
+      email: "asha@example.com",
+      department: "sales",
+    }),
+  );
 }
 
 main();

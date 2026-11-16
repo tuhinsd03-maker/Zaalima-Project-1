@@ -11,6 +11,11 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Configurable retry policies | Day 3 done |
 | Dead-letter queue (DLQ) | Day 4 done |
 | Failure-recovery tests and docs | Day 5 done |
+| Saga happy path (multi-step run) | Week 2 Day 1 done |
+| Compensation actions | Week 2 Day 2 |
+| Failure + rollback | Week 2 Day 3 |
+| Events + DLQ link | Week 2 Day 4 |
+| Saga tests + docs | Week 2 Day 5 |
 
 ## Why a sandbox
 Users write their own transformation scripts inside workflow nodes.
@@ -38,6 +43,12 @@ After the last retry, the failed job is saved with its payload, error, and attem
 It is not dropped. An admin can replay it or discard it.
 Adding it records a `step.dead` event, which tells the saga to undo earlier steps.
 The full behavior is written in `docs/failure-recovery.md`.
+
+## Why a saga (Week 2)
+A saga runs several steps in order, for example:
+create account → send welcome email → assign department.
+Day 1 only covers the happy path (all steps succeed) and tracks each step status.
+Compensation (undo) starts on Day 2.
 
 ## Commands
 ```
