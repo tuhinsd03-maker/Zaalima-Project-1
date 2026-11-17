@@ -282,21 +282,46 @@ function WorkflowCanvasContent() {
     [setEdges]
   )
 
-  // Validate Workflow
-  const handleValidateWorkflow = () => {
-    const errors = validateWorkflow(nodes)
+ // Validate Workflow
+const handleValidateWorkflow = () => {
+  const errors = validateWorkflow(nodes)
 
-    const hasLoop = detectWorkflowLoops(nodes, edges)
+  const hasLoop = detectWorkflowLoops(nodes, edges)
 
-    if (hasLoop) {
-      errors.push(
-        'Workflow contains a loop. Please remove circular connections.'
-      )
+  if (hasLoop) {
+    errors.push(
+      'Workflow contains a loop. Please remove circular connections.'
+    )
+  }
+
+  setValidationErrors(errors)
+  setHasValidated(true)
+
+  if (errors.length === 0) {
+    const workflowJSON = {
+      nodes: nodes.map(({ id, type, position, data }) => ({
+        id,
+        type,
+        position,
+        data,
+      })),
+      edges: edges.map(
+        ({ id, source, target, sourceHandle, targetHandle }) => ({
+          id,
+          source,
+          target,
+          sourceHandle,
+          targetHandle,
+        })
+      ),
     }
 
-    setValidationErrors(errors)
-    setHasValidated(true)
+    console.log(
+      'Validated Workflow JSON:',
+      JSON.stringify(workflowJSON, null, 2)
+    )
   }
+}
 
   // Update Selected Node
   const updateSelectedNode = (
