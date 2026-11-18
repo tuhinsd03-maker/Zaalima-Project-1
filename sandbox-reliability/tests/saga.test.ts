@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { runOnboardingSaga } from "../src/saga/onboarding.js";
-import { runSaga } from "../src/saga/runSaga.js";
+import {
+  onboardingSteps,
+  runOnboardingSaga,
+  type OnboardingContext,
+} from "../src/saga/onboarding.js";
+import { compensateCompletedSteps, runSaga } from "../src/saga/runSaga.js";
 
 describe("runSaga (Week 2 Day 1: happy path)", () => {
   it("runs all onboarding steps in order and completes", async () => {
@@ -87,5 +91,74 @@ describe("runSaga (Week 2 Day 1: happy path)", () => {
 
     expect(result.status).toBe("COMPLETED");
     expect(result.context.values).toEqual(["a", "b"]);
+  });
+});
+
+describe("compensateCompletedSteps (Week 2 Day 2)", () => {
+  it("defines undo actions for each onboarding step", () => {
+    const steps = onboardingSteps();
+    expect(steps.every((step) => typeof step.compensate === "function")).toBe(true);
+  });
+
+  it("undoes completed steps in reverse order", async () => {
+    const steps = onboardingSteps("sales");
+    const run = await runSaga(steps, {
+      employeeName: "Asha Khan",
+      email: "asha@example.com",
+    });
+
+    const rolled = await compensateCompletedSteps(steps, run);
+
+    expect(rolled.status).toBe("ROLLED_BACK");
+    expect(rolled.compensatedStepIds).toEqual([
+      "assign-department",
+      "send-welcome-email",
+      "create-account",
+    ]);
+    expect(rolled.context.accountId).toBeUndefined();
+    expect(rolled.context.emailSent).toBeUndefined();
+    expect(rolled.context.department).toBeUndefined();
+    expect(rolled.context.compensations).toEqual([
+      "removed-department",
+      "cancelled-welcome-email",
+      "deleted-account",
+    ]);
+    expect(rolled.steps.map((step) => step.status)).toEqual([
+      "COMPENSATED",
+      "COMPENSATED",
+      "COMPENSATED",
+    ]);
+  });
+
+  it("only compensates steps that completed, not the failed one", async () => {
+    const steps = [
+      ...onboardingSteps().slice(0, 2),
+      {
+        id: "assign-department",
+        name: "Assign department",
+        async execute(_context: OnboardingContext): Promise<OnboardingContext> {
+          throw new Error("department webhook failed");
+        },
+        async compensate(context: OnboardingContext) {
+          return context;
+        },
+      },
+    ];
+
+    const run = await runSaga(steps, {
+      employeeName: "Asha Khan",
+      email: "asha@example.com",
+    } satisfies OnboardingContext);
+    expect(run.status).toBe("FAILED");
+
+    const rolled = await compensateCompletedSteps(steps, run);
+
+    expect(rolled.compensatedStepIds).toEqual([
+      "send-welcome-email",
+      "create-account",
+    ]);
+    expect(rolled.steps[2]?.status).toBe("FAILED");
+    expect(rolled.context.accountId).toBeUndefined();
+    expect(rolled.context.emailSent).toBeUndefined();
   });
 });

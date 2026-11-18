@@ -2,7 +2,7 @@ import { runSaga, type SagaStep } from "./runSaga.js";
 
 /**
  * Employee onboarding context used across the saga steps.
- * Day 1: happy path only. Compensation is added on Day 2.
+ * Day 2: each step has a compensate (undo) action.
  */
 export type OnboardingContext = {
   employeeName: string;
@@ -10,7 +10,16 @@ export type OnboardingContext = {
   accountId?: string;
   emailSent?: boolean;
   department?: string;
+  /** Log of undo actions that already ran (for demos and tests). */
+  compensations?: string[];
 };
+
+function noteCompensation(context: OnboardingContext, action: string): OnboardingContext {
+  return {
+    ...context,
+    compensations: [...(context.compensations ?? []), action],
+  };
+}
 
 export function createAccountStep(): SagaStep<OnboardingContext> {
   return {
@@ -22,6 +31,10 @@ export function createAccountStep(): SagaStep<OnboardingContext> {
         accountId: `acc_${context.employeeName.toLowerCase().replace(/\s+/g, "_")}`,
       };
     },
+    async compensate(context) {
+      const { accountId: _removed, ...rest } = context;
+      return noteCompensation(rest, "deleted-account");
+    },
   };
 }
 
@@ -32,6 +45,10 @@ export function sendWelcomeEmailStep(): SagaStep<OnboardingContext> {
     async execute(context) {
       if (!context.accountId) throw new Error("account missing");
       return { ...context, emailSent: true };
+    },
+    async compensate(context) {
+      const { emailSent: _removed, ...rest } = context;
+      return noteCompensation(rest, "cancelled-welcome-email");
     },
   };
 }
@@ -45,6 +62,10 @@ export function assignDepartmentStep(
     async execute(context) {
       if (!context.accountId) throw new Error("account missing");
       return { ...context, department };
+    },
+    async compensate(context) {
+      const { department: _removed, ...rest } = context;
+      return noteCompensation(rest, "removed-department");
     },
   };
 }

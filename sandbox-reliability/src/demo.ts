@@ -1,7 +1,8 @@
 import { DeadLetterQueue } from "./dlq/deadLetterQueue.js";
 import { runStepWithRecovery } from "./executeStep.js";
 import { StepError, executeWithRetry } from "./retry/retry.js";
-import { runOnboardingSaga } from "./saga/onboarding.js";
+import { onboardingSteps, runOnboardingSaga } from "./saga/onboarding.js";
+import { compensateCompletedSteps } from "./saga/runSaga.js";
 import { runUserScript } from "./sandbox/runUserScript.js";
 
 const input = { name: "Asha", email: "asha@example.com", password: "secret" };
@@ -77,6 +78,17 @@ async function main() {
       department: "sales",
     }),
   );
+
+  console.log("\n9) Compensation undoes completed steps (newest first):");
+  {
+    const steps = onboardingSteps("sales");
+    const run = await runOnboardingSaga({
+      employeeName: "Asha Khan",
+      email: "asha@example.com",
+      department: "sales",
+    });
+    console.log(await compensateCompletedSteps(steps, run));
+  }
 }
 
 main();

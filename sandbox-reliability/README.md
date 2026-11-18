@@ -12,7 +12,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Dead-letter queue (DLQ) | Day 4 done |
 | Failure-recovery tests and docs | Day 5 done |
 | Saga happy path (multi-step run) | Week 2 Day 1 done |
-| Compensation actions | Week 2 Day 2 |
+| Compensation actions | Week 2 Day 2 done |
 | Failure + rollback | Week 2 Day 3 |
 | Events + DLQ link | Week 2 Day 4 |
 | Saga tests + docs | Week 2 Day 5 |
@@ -47,8 +47,10 @@ The full behavior is written in `docs/failure-recovery.md`.
 ## Why a saga (Week 2)
 A saga runs several steps in order, for example:
 create account → send welcome email → assign department.
-Day 1 only covers the happy path (all steps succeed) and tracks each step status.
-Compensation (undo) starts on Day 2.
+Day 1 covers the happy path and step status.
+Day 2 adds a `compensate` (undo) for each step, run newest first:
+remove department → cancel email → delete account.
+Day 3 will run that undo automatically when a later step fails.
 
 ## Commands
 ```

@@ -6,7 +6,12 @@ export type SagaStatus =
   | "COMPENSATING"
   | "ROLLED_BACK";
 
-export type StepStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+export type StepStatus =
+  | "PENDING"
+  | "RUNNING"
+  | "COMPLETED"
+  | "FAILED"
+  | "COMPENSATED";
 
 export type SagaStepResult = {
   stepId: string;
@@ -21,6 +26,8 @@ export type SagaStep<TContext> = {
   name: string;
   /** Runs the step. May update and return context for the next step. */
   execute: (context: TContext) => Promise<TContext>;
+  /** Undoes the step. Used after a later step fails (Day 3 wires this automatically). */
+  compensate?: (context: TContext) => Promise<TContext>;
 };
 
 export type SagaRunResult<TContext> = {
@@ -29,9 +36,18 @@ export type SagaRunResult<TContext> = {
   steps: SagaStepResult[];
 };
 
+export type CompensationResult<TContext> = {
+  status: "ROLLED_BACK" | "COMPENSATING";
+  context: TContext;
+  steps: SagaStepResult[];
+  compensatedStepIds: string[];
+};
+
 /**
- * Week 2 Day 1: run steps in order (happy path).
- * Compensation / rollback comes on Day 2–3.
+ * Runs saga steps in order (happy path).
+ * On failure today it still stops without auto-rollback.
+ * Use `compensateCompletedSteps` to undo finished steps (Day 2).
+ * Day 3 will call that automatically when a later step fails.
  */
 export async function runSaga<TContext>(
   steps: SagaStep<TContext>[],
@@ -58,4 +74,34 @@ export async function runSaga<TContext>(
   }
 
   return { status: "COMPLETED", context, steps: results };
+}
+
+/**
+ * Runs compensate() for every COMPLETED step, newest first.
+ * Example: department → email → account.
+ */
+export async function compensateCompletedSteps<TContext>(
+  steps: SagaStep<TContext>[],
+  run: SagaRunResult<TContext>,
+): Promise<CompensationResult<TContext>> {
+  let context = run.context;
+  const results = run.steps.map((step) => ({ ...step }));
+  const compensatedStepIds: string[] = [];
+
+  for (let i = steps.length - 1; i >= 0; i--) {
+    if (results[i]?.status !== "COMPLETED") continue;
+    const step = steps[i]!;
+    if (!step.compensate) continue;
+
+    context = await step.compensate(context);
+    results[i] = { ...results[i]!, status: "COMPENSATED", output: context };
+    compensatedStepIds.push(step.id);
+  }
+
+  return {
+    status: "ROLLED_BACK",
+    context,
+    steps: results,
+    compensatedStepIds,
+  };
 }
