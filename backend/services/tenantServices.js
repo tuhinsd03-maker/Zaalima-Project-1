@@ -1,6 +1,8 @@
 const { getDB } = require("../config/db");
 const { createTenantDocument } = require("../models/tenant");
 const { ObjectId } = require("mongodb");
+const { generateApiKey, hashApiKey } = 
+require("../utils/apiKeyUtils");
 
 const getTenantById = async (id) => {
     const db = getDB();
@@ -57,9 +59,40 @@ const updateTenant = async (id, updateData) => {
     return updatedTenant;
 };
 
+const generateTenantApiKey = async (tenantId) =>
+{
+    const db = getDB();
+
+    if (!ObjectId.isValid(tenantId)) {
+        throw new Error("Invalid tenant ID");
+    }
+
+    const apiKey = generateApiKey();
+    const apiKeyHash = hashApiKey(apiKey);
+
+    const result = await
+    db.collection("tenants").updateOne(
+        { _id: new ObjectId(tenantId) },
+        {
+            $set: {
+                apiKeyHash, updatedAt: new Date()
+            }
+        }
+    );
+
+    if (result.matchedCount === 0) {
+        throw new Error("Tenant not found");
+    }
+
+    return {
+        tenantId, apiKey
+    };
+};
+
 module.exports = { 
     createTenant,
     getAllTenants,
     getTenantById,
-    updateTenant
+    updateTenant,
+    generateTenantApiKey
 };

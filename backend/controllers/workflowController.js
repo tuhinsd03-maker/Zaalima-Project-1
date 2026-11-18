@@ -7,10 +7,10 @@ const { ObjectId } = require("mongodb");
 
 const createWorkflowController = async (req, res) => {
     try {
-        const { tenantId, name, description } = req.body;
+        const { name, description } = req.body;
 
         const workflow = await createWorkflow({
-            tenantId,
+            tenantId: req.tenant._id,
             name,
             description
         });
@@ -31,13 +31,7 @@ const createWorkflowController = async (req, res) => {
 
 const getTenantWorkflowsController = async (req, res) => {
     try {
-        const { tenantId } = req.params;
-
-        if (!ObjectId.isValid(tenantId)) {
-            return res.status(400).json({
-                message: "Invalid tenant ID"
-            });
-        }
+        const tenantId = req.tenant._id.toString();
 
         const workflows = await getTenantWorkflows(tenantId);
 
