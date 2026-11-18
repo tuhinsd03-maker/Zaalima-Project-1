@@ -7,8 +7,10 @@ const {
 
 const router = express.Router();
 
-router.post("/", createWorkflowController);
+const apiKeyAuth = require("../middleware/apiKeyAuth");
 
-router.get("/tenant/:tenantId", getTenantWorkflowsController);
+router.post("/", apiKeyAuth, createWorkflowController);
+
+router.get("/", apiKeyAuth, getTenantWorkflowsController);
 
 module.exports = router;
