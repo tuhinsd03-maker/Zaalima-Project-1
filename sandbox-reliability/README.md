@@ -13,7 +13,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Failure-recovery tests and docs | Day 5 done |
 | Saga happy path (multi-step run) | Week 2 Day 1 done |
 | Compensation actions | Week 2 Day 2 done |
-| Failure + rollback | Week 2 Day 3 |
+| Failure + rollback | Week 2 Day 3 done |
 | Events + DLQ link | Week 2 Day 4 |
 | Saga tests + docs | Week 2 Day 5 |
 
@@ -50,7 +50,8 @@ create account → send welcome email → assign department.
 Day 1 covers the happy path and step status.
 Day 2 adds a `compensate` (undo) for each step, run newest first:
 remove department → cancel email → delete account.
-Day 3 will run that undo automatically when a later step fails.
+Day 3 runs that undo automatically when a later step fails
+(for example the assign-department webhook), and the saga status becomes `ROLLED_BACK`.
 
 ## Commands
 ```

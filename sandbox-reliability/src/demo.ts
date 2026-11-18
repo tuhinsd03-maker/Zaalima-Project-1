@@ -89,6 +89,16 @@ async function main() {
     });
     console.log(await compensateCompletedSteps(steps, run));
   }
+
+  console.log("\n10) Day 3: department webhook fails → auto rollback:");
+  console.log(
+    await runOnboardingSaga({
+      employeeName: "Asha Khan",
+      email: "asha@example.com",
+      department: "sales",
+      failAssignDepartment: true,
+    }),
+  );
 }
 
 main();

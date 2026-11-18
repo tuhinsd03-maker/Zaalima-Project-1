@@ -26,7 +26,7 @@ export type SagaStep<TContext> = {
   name: string;
   /** Runs the step. May update and return context for the next step. */
   execute: (context: TContext) => Promise<TContext>;
-  /** Undoes the step. Used after a later step fails (Day 3 wires this automatically). */
+  /** Undoes the step after a later step fails. */
   compensate?: (context: TContext) => Promise<TContext>;
 };
 
@@ -34,6 +34,9 @@ export type SagaRunResult<TContext> = {
   status: SagaStatus;
   context: TContext;
   steps: SagaStepResult[];
+  compensatedStepIds?: string[];
+  failedStepId?: string;
+  error?: string;
 };
 
 export type CompensationResult<TContext> = {
@@ -44,10 +47,8 @@ export type CompensationResult<TContext> = {
 };
 
 /**
- * Runs saga steps in order (happy path).
- * On failure today it still stops without auto-rollback.
- * Use `compensateCompletedSteps` to undo finished steps (Day 2).
- * Day 3 will call that automatically when a later step fails.
+ * Runs saga steps in order.
+ * If a later step fails, completed steps are undone automatically (newest first).
  */
 export async function runSaga<TContext>(
   steps: SagaStep<TContext>[],
@@ -69,7 +70,23 @@ export async function runSaga<TContext>(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       results[i] = { ...results[i]!, status: "FAILED", error: message };
-      return { status: "FAILED", context, steps: results };
+
+      const rolled = await compensateCompletedSteps(steps, {
+        status: "FAILED",
+        context,
+        steps: results,
+        failedStepId: step.id,
+        error: message,
+      });
+
+      return {
+        status: rolled.compensatedStepIds.length > 0 ? "ROLLED_BACK" : "FAILED",
+        context: rolled.context,
+        steps: rolled.steps,
+        compensatedStepIds: rolled.compensatedStepIds,
+        failedStepId: step.id,
+        error: message,
+      };
     }
   }
 
@@ -78,7 +95,7 @@ export async function runSaga<TContext>(
 
 /**
  * Runs compensate() for every COMPLETED step, newest first.
- * Example: department → email → account.
+ * Example: email → account (department never completed, so it is skipped).
  */
 export async function compensateCompletedSteps<TContext>(
   steps: SagaStep<TContext>[],

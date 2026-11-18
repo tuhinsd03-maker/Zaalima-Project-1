@@ -2,7 +2,6 @@ import { runSaga, type SagaStep } from "./runSaga.js";
 
 /**
  * Employee onboarding context used across the saga steps.
- * Day 2: each step has a compensate (undo) action.
  */
 export type OnboardingContext = {
   employeeName: string;
@@ -12,6 +11,12 @@ export type OnboardingContext = {
   department?: string;
   /** Log of undo actions that already ran (for demos and tests). */
   compensations?: string[];
+};
+
+export type OnboardingOptions = {
+  department?: string;
+  /** Simulate an external webhook failure on assign-department (Day 3). */
+  failAssignDepartment?: boolean;
 };
 
 function noteCompensation(context: OnboardingContext, action: string): OnboardingContext {
@@ -55,12 +60,14 @@ export function sendWelcomeEmailStep(): SagaStep<OnboardingContext> {
 
 export function assignDepartmentStep(
   department = "engineering",
+  fail = false,
 ): SagaStep<OnboardingContext> {
   return {
     id: "assign-department",
     name: "Assign department",
     async execute(context) {
       if (!context.accountId) throw new Error("account missing");
+      if (fail) throw new Error("department webhook failed");
       return { ...context, department };
     },
     async compensate(context) {
@@ -71,12 +78,15 @@ export function assignDepartmentStep(
 }
 
 export function onboardingSteps(
-  department = "engineering",
+  options: OnboardingOptions | string = {},
 ): SagaStep<OnboardingContext>[] {
+  const opts: OnboardingOptions =
+    typeof options === "string" ? { department: options } : options;
+
   return [
     createAccountStep(),
     sendWelcomeEmailStep(),
-    assignDepartmentStep(department),
+    assignDepartmentStep(opts.department ?? "engineering", opts.failAssignDepartment === true),
   ];
 }
 
@@ -84,9 +94,16 @@ export async function runOnboardingSaga(input: {
   employeeName: string;
   email: string;
   department?: string;
+  failAssignDepartment?: boolean;
 }) {
-  return runSaga(onboardingSteps(input.department), {
-    employeeName: input.employeeName,
-    email: input.email,
-  });
+  return runSaga(
+    onboardingSteps({
+      department: input.department,
+      failAssignDepartment: input.failAssignDepartment,
+    }),
+    {
+      employeeName: input.employeeName,
+      email: input.email,
+    },
+  );
 }
