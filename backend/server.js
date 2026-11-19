@@ -1,12 +1,15 @@
 require("dotenv").config();
 
 const express = require("express");
+const apiLimiter = require("./middleware/rateLimit");
 const { connectDB } = require("./config/db");
 
 const tenantRoutes = require("./routes/tenantRoutes");
 const workflowRoutes = require("./routes/workflowRoutes");
 
 const app = express();
+
+app.use(apiLimiter);
 
 app.use(express.json());
 
