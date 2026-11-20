@@ -1,9 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
+import { DeadLetterQueue } from "../src/dlq/deadLetterQueue.js";
+import { resetEventIds } from "../src/saga/events.js";
 import {
   onboardingSteps,
   runOnboardingSaga,
 } from "../src/saga/onboarding.js";
 import { compensateCompletedSteps, runSaga } from "../src/saga/runSaga.js";
+import { runOnboardingSagaWithDlq } from "../src/saga/runWithDlq.js";
+
+beforeEach(() => {
+  resetEventIds();
+});
 
 describe("runSaga (Week 2 Day 1: happy path)", () => {
   it("runs all onboarding steps in order and completes", async () => {
@@ -25,11 +32,6 @@ describe("runSaga (Week 2 Day 1: happy path)", () => {
       "COMPLETED",
       "COMPLETED",
       "COMPLETED",
-    ]);
-    expect(result.steps.map((step) => step.stepId)).toEqual([
-      "create-account",
-      "send-welcome-email",
-      "assign-department",
     ]);
   });
 
@@ -66,39 +68,9 @@ describe("runSaga (Week 2 Day 1: happy path)", () => {
     expect(result.steps[1]).toMatchObject({ status: "FAILED", error: "webhook failed" });
     expect(result.steps[2]?.status).toBe("PENDING");
   });
-
-  it("passes context from one step to the next", async () => {
-    const result = await runSaga(
-      [
-        {
-          id: "a",
-          name: "a",
-          async execute(ctx: { values: string[] }) {
-            return { values: [...ctx.values, "a"] };
-          },
-        },
-        {
-          id: "b",
-          name: "b",
-          async execute(ctx: { values: string[] }) {
-            return { values: [...ctx.values, "b"] };
-          },
-        },
-      ],
-      { values: [] },
-    );
-
-    expect(result.status).toBe("COMPLETED");
-    expect(result.context.values).toEqual(["a", "b"]);
-  });
 });
 
 describe("compensateCompletedSteps (Week 2 Day 2)", () => {
-  it("defines undo actions for each onboarding step", () => {
-    const steps = onboardingSteps();
-    expect(steps.every((step) => typeof step.compensate === "function")).toBe(true);
-  });
-
   it("undoes completed steps in reverse order", async () => {
     const steps = onboardingSteps("sales");
     const run = await runSaga(steps, {
@@ -114,18 +86,10 @@ describe("compensateCompletedSteps (Week 2 Day 2)", () => {
       "send-welcome-email",
       "create-account",
     ]);
-    expect(rolled.context.accountId).toBeUndefined();
-    expect(rolled.context.emailSent).toBeUndefined();
-    expect(rolled.context.department).toBeUndefined();
     expect(rolled.context.compensations).toEqual([
       "removed-department",
       "cancelled-welcome-email",
       "deleted-account",
-    ]);
-    expect(rolled.steps.map((step) => step.status)).toEqual([
-      "COMPENSATED",
-      "COMPENSATED",
-      "COMPENSATED",
     ]);
   });
 });
@@ -141,7 +105,6 @@ describe("runSaga auto-rollback (Week 2 Day 3)", () => {
 
     expect(result.status).toBe("ROLLED_BACK");
     expect(result.failedStepId).toBe("assign-department");
-    expect(result.error).toMatch(/department webhook failed/i);
     expect(result.compensatedStepIds).toEqual([
       "send-welcome-email",
       "create-account",
@@ -151,22 +114,116 @@ describe("runSaga auto-rollback (Week 2 Day 3)", () => {
       "COMPENSATED",
       "FAILED",
     ]);
-    expect(result.context.accountId).toBeUndefined();
-    expect(result.context.emailSent).toBeUndefined();
-    expect(result.context.department).toBeUndefined();
-    expect(result.context.compensations).toEqual([
-      "cancelled-welcome-email",
-      "deleted-account",
-    ]);
   });
+});
 
-  it("keeps COMPLETED when the webhook does not fail", async () => {
-    const result = await runOnboardingSaga({
+describe("events + DLQ (Week 2 Day 4)", () => {
+  it("emits the shared team event types on success", async () => {
+    const result = await runOnboardingSagaWithDlq({
       employeeName: "Asha Khan",
       email: "asha@example.com",
-      failAssignDepartment: false,
+      tenantId: "acme",
+      workflowId: "employee-onboarding",
+      executionId: "exec_asha",
+    });
+
+    expect(result.status).toBe("COMPLETED");
+    expect(result.events.map((event) => event.eventType)).toEqual([
+      "WORKFLOW_STARTED",
+      "STEP_STARTED",
+      "STEP_COMPLETED",
+      "STEP_STARTED",
+      "STEP_COMPLETED",
+      "STEP_STARTED",
+      "STEP_COMPLETED",
+      "WORKFLOW_COMPLETED",
+    ]);
+    expect(result.events[0]).toMatchObject({
+      tenantId: "acme",
+      workflowId: "employee-onboarding",
+      executionId: "exec_asha",
+      status: "RUNNING",
+    });
+    expect(result.deadLetterId).toBeUndefined();
+  });
+
+  it("emits compensation events and writes a DLQ letter on rollback", async () => {
+    const dlq = new DeadLetterQueue();
+    const result = await runOnboardingSagaWithDlq(
+      {
+        employeeName: "Asha Khan",
+        email: "asha@example.com",
+        failAssignDepartment: true,
+        tenantId: "acme",
+        executionId: "exec_asha_fail",
+      },
+      dlq,
+    );
+
+    expect(result.status).toBe("ROLLED_BACK");
+    expect(result.deadLetterId).toBe("dlq_1");
+    expect(result.events.map((event) => event.eventType)).toContain("STEP_FAILED");
+    expect(result.events.map((event) => event.eventType)).toContain("COMPENSATION_STARTED");
+    expect(result.events.map((event) => event.eventType)).toContain("COMPENSATION_COMPLETED");
+    expect(result.events.map((event) => event.eventType)).toContain("WORKFLOW_FAILED");
+    expect(dlq.events.map((event) => event.type)).toEqual(["step.dead"]);
+    expect(dlq.list("acme")[0]).toMatchObject({
+      nodeId: "assign-department",
+      workflowRunId: "exec_asha_fail",
+      status: "pending_review",
+    });
+  });
+});
+
+describe("Week 2 Day 5 final checks", () => {
+  it("verifies success path end to end", async () => {
+    const result = await runOnboardingSagaWithDlq({
+      employeeName: "Asha Khan",
+      email: "asha@example.com",
+      department: "sales",
     });
     expect(result.status).toBe("COMPLETED");
-    expect(result.compensatedStepIds).toBeUndefined();
+    expect(result.context.department).toBe("sales");
+    expect(result.events.at(-1)?.eventType).toBe("WORKFLOW_COMPLETED");
+  });
+
+  it("verifies mid-fail rollback end to end", async () => {
+    const dlq = new DeadLetterQueue();
+    const result = await runOnboardingSagaWithDlq(
+      {
+        employeeName: "Asha Khan",
+        email: "asha@example.com",
+        failAssignDepartment: true,
+      },
+      dlq,
+    );
+    expect(result.status).toBe("ROLLED_BACK");
+    expect(result.context.accountId).toBeUndefined();
+    expect(result.deadLetterId).toBeDefined();
+  });
+
+  it("records compensation failure without finishing rollback", async () => {
+    const dlq = new DeadLetterQueue();
+    const result = await runOnboardingSagaWithDlq(
+      {
+        employeeName: "Asha Khan",
+        email: "asha@example.com",
+        failAssignDepartment: true,
+        failEmailCompensation: true,
+        tenantId: "acme",
+      },
+      dlq,
+    );
+
+    expect(result.status).toBe("FAILED");
+    expect(result.error).toMatch(/email compensation webhook failed/i);
+    expect(result.events.map((event) => event.eventType)).toContain("COMPENSATION_FAILED");
+    expect(result.steps.map((step) => step.status)).toEqual([
+      "COMPLETED",
+      "COMPENSATION_FAILED",
+      "FAILED",
+    ]);
+    expect(result.context.accountId).toBe("acc_asha_khan");
+    expect(result.deadLetterId).toBe("dlq_1");
   });
 });

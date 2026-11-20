@@ -3,6 +3,7 @@ import { runStepWithRecovery } from "./executeStep.js";
 import { StepError, executeWithRetry } from "./retry/retry.js";
 import { onboardingSteps, runOnboardingSaga } from "./saga/onboarding.js";
 import { compensateCompletedSteps } from "./saga/runSaga.js";
+import { runOnboardingSagaWithDlq } from "./saga/runWithDlq.js";
 import { runUserScript } from "./sandbox/runUserScript.js";
 
 const input = { name: "Asha", email: "asha@example.com", password: "secret" };
@@ -99,6 +100,27 @@ async function main() {
       failAssignDepartment: true,
     }),
   );
+
+  console.log("\n11) Day 4/5: events + DLQ on rollback:");
+  {
+    const sagaDlq = new DeadLetterQueue();
+    const result = await runOnboardingSagaWithDlq(
+      {
+        employeeName: "Asha Khan",
+        email: "asha@example.com",
+        failAssignDepartment: true,
+        tenantId: "acme",
+        executionId: "exec_demo",
+      },
+      sagaDlq,
+    );
+    console.log({
+      status: result.status,
+      compensatedStepIds: result.compensatedStepIds,
+      deadLetterId: result.deadLetterId,
+      eventTypes: result.events.map((event) => event.eventType),
+    });
+  }
 }
 
 main();

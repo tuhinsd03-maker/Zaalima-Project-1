@@ -14,8 +14,8 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Saga happy path (multi-step run) | Week 2 Day 1 done |
 | Compensation actions | Week 2 Day 2 done |
 | Failure + rollback | Week 2 Day 3 done |
-| Events + DLQ link | Week 2 Day 4 |
-| Saga tests + docs | Week 2 Day 5 |
+| Events + DLQ link | Week 2 Day 4 done |
+| Saga tests + docs | Week 2 Day 5 done |
 
 ## Why a sandbox
 Users write their own transformation scripts inside workflow nodes.
@@ -52,6 +52,9 @@ Day 2 adds a `compensate` (undo) for each step, run newest first:
 remove department → cancel email → delete account.
 Day 3 runs that undo automatically when a later step fails
 (for example the assign-department webhook), and the saga status becomes `ROLLED_BACK`.
+Day 4 emits the shared workflow events and writes a DLQ letter on failure.
+Day 5 verifies success, rollback, and compensation-failure cases.
+See `docs/saga-compensation.md`.
 
 ## Commands
 ```

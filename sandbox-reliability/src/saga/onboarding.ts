@@ -15,8 +15,10 @@ export type OnboardingContext = {
 
 export type OnboardingOptions = {
   department?: string;
-  /** Simulate an external webhook failure on assign-department (Day 3). */
+  /** Simulate an external webhook failure on assign-department. */
   failAssignDepartment?: boolean;
+  /** Simulate compensation failure while cancelling the welcome email. */
+  failEmailCompensation?: boolean;
 };
 
 function noteCompensation(context: OnboardingContext, action: string): OnboardingContext {
@@ -43,7 +45,9 @@ export function createAccountStep(): SagaStep<OnboardingContext> {
   };
 }
 
-export function sendWelcomeEmailStep(): SagaStep<OnboardingContext> {
+export function sendWelcomeEmailStep(
+  failCompensation = false,
+): SagaStep<OnboardingContext> {
   return {
     id: "send-welcome-email",
     name: "Send welcome email",
@@ -52,6 +56,7 @@ export function sendWelcomeEmailStep(): SagaStep<OnboardingContext> {
       return { ...context, emailSent: true };
     },
     async compensate(context) {
+      if (failCompensation) throw new Error("email compensation webhook failed");
       const { emailSent: _removed, ...rest } = context;
       return noteCompensation(rest, "cancelled-welcome-email");
     },
@@ -85,7 +90,7 @@ export function onboardingSteps(
 
   return [
     createAccountStep(),
-    sendWelcomeEmailStep(),
+    sendWelcomeEmailStep(opts.failEmailCompensation === true),
     assignDepartmentStep(opts.department ?? "engineering", opts.failAssignDepartment === true),
   ];
 }
@@ -95,11 +100,13 @@ export async function runOnboardingSaga(input: {
   email: string;
   department?: string;
   failAssignDepartment?: boolean;
+  failEmailCompensation?: boolean;
 }) {
   return runSaga(
     onboardingSteps({
       department: input.department,
       failAssignDepartment: input.failAssignDepartment,
+      failEmailCompensation: input.failEmailCompensation,
     }),
     {
       employeeName: input.employeeName,
