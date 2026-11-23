@@ -9,13 +9,13 @@ const {
     generateTenantApiKeyController
 } = require("../controllers/apiKeyController");
 
-router.post("/register", registerTenant);
+router.post("/register", adminAuth, registerTenant);
 
-router.get("/", getAllTenants);
+router.get("/", adminAuth, getAllTenants);
 
-router.get("/:id", getTenantById);
+router.get("/:id", adminAuth, getTenantById);
 
-router.put("/:id", updateTenantController);
+router.put("/:id", adminAuth, updateTenantController);
 
 router.post(
     "/:tenantId/api-key",
