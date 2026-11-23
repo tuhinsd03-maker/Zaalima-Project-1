@@ -8,7 +8,8 @@ const getTenantById = async (id) => {
     const db = getDB();
 
     const tenant = await db.collection("tenants").findOne({
-        _id: new ObjectId(id)
+        _id: new ObjectId(id)},
+        { projection: { apiKeyHash: 0 }
     });
 
     return tenant;
@@ -32,7 +33,9 @@ const getAllTenants = async () => {
 
         const tenants = await 
         db.collection("tenants")
-                .find({})
+                .find({}, {
+                    projection: { apiKeyHash: 0 }
+                })
                 .sort({ createdAt: -1 })
                 .toArray();
             
@@ -47,7 +50,7 @@ const updateTenant = async (id, updateData) => {
         {
             $set: {
                 ...updateData,
-                updateAt: new Date()
+                updatedAt: new Date()
             }
         }
     );
