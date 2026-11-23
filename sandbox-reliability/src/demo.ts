@@ -1,3 +1,4 @@
+import { runInContainer } from "./container/runInContainer.js";
 import { DeadLetterQueue } from "./dlq/deadLetterQueue.js";
 import { runStepWithRecovery } from "./executeStep.js";
 import { StepError, executeWithRetry } from "./retry/retry.js";
@@ -121,6 +122,14 @@ async function main() {
       eventTypes: result.events.map((event) => event.eventType),
     });
   }
+
+  console.log("\n12) Week 3 Day 1: run command inside a container:");
+  console.log(
+    await runInContainer({
+      image: "alpine:3.20",
+      command: ["echo", "week3-day1"],
+    }),
+  );
 }
 
 main();

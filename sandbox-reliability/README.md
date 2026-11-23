@@ -16,6 +16,12 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Failure + rollback | Week 2 Day 3 done |
 | Events + DLQ link | Week 2 Day 4 done |
 | Saga tests + docs | Week 2 Day 5 done |
+| Container runner basics | Week 3 Day 1 done |
+| Timeout handling | Week 3 Day 2 |
+| Cleanup + startup failures | Week 3 Day 3 |
+| Resource limits | Week 3 Day 4 |
+| Execution microservice | Week 3 Day 5 |
+| Backend integrate + full tests | Week 3 Day 6 |
 
 ## Why a sandbox
 Users write their own transformation scripts inside workflow nodes.
@@ -55,6 +61,24 @@ Day 3 runs that undo automatically when a later step fails
 Day 4 emits the shared workflow events and writes a DLQ letter on failure.
 Day 5 verifies success, rollback, and compensation-failure cases.
 See `docs/saga-compensation.md`.
+
+## Why containers (Week 3)
+Week 1–2 used `isolated-vm` for small JS transforms.
+Week 3 runs untrusted work inside Docker containers.
+Day 1: start a container, run a command, return stdout / stderr / exit code.
+
+```ts
+import { runInContainer } from "./src/container/runInContainer.js";
+
+const r = await runInContainer({
+  image: "alpine:3.20",
+  command: ["echo", "hello"],
+});
+// { ok: true, exitCode: 0, stdout: "hello\\n", ... }
+```
+
+Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
+`%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`
 
 ## Commands
 ```
