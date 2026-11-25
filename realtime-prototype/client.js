@@ -1,61 +1,55 @@
 
 const WebSocket = require("ws");
 
-const client = new WebSocket("ws://localhost:8080");
+const SERVER_URL = "ws://localhost:8080";
+const RECONNECT_DELAY = 3000;
 
-const events = [
-    {
-        eventId: "event-001",
-        workflowId: "workflow-001",
-        type: "WORKFLOW_STARTED",
-        status: "running"
-    },
-    {
-        eventId: "event-002",
-        workflowId: "workflow-001",
-        type: "WORKFLOW_STEP_COMPLETED",
-        status: "success"
-    },
-    {
-        eventId: "event-003",
-        workflowId: "workflow-001",
-        type: "WORKFLOW_FAILED",
-        status: "failed"
-    }
-];
+let client;
+let reconnectAttempts = 0;
+let manuallyClosed = false;
 
-let acknowledgements = 0;
+function connect() {
+    console.log("Connecting to server...");
 
-client.on("open", () => {
-    console.log("Connected to Workflow Server!");
+    client = new WebSocket(SERVER_URL);
 
-    events.forEach((event, index) => {
-        setTimeout(() => {
-            event.timestamp = new Date().toISOString();
-            client.send(JSON.stringify(event));
-            console.log("Event Sent:", event.type);
-        }, index * 1000);
+    client.on("open", () => {
+        console.log("Connected to Server!");
+        reconnectAttempts = 0;
     });
-});
 
-client.on("message", (data) => {
-    const response = JSON.parse(data.toString());
+    client.on("message", (data) => {
+        console.log("Server Response:", data.toString());
+    });
 
-    if (response.type === "ACKNOWLEDGEMENT") {
-        acknowledgements++;
-        console.log("ACK Received:", response.eventId);
+    client.on("close", () => {
+        console.log("Server disconnected!");
 
-        if (acknowledgements === events.length) {
-            console.log("All 3 events tested successfully!");
-            client.close();
+        if (!manuallyClosed) {
+            reconnectAttempts++;
+
+            console.log(
+                `Reconnecting in 3 seconds... Attempt ${reconnectAttempts}`
+            );
+
+            setTimeout(connect, RECONNECT_DELAY);
         }
+    });
+
+    client.on("error", (error) => {
+        console.log("Connection Error:", error.message);
+    });
+}
+
+connect();
+
+process.on("SIGINT", () => {
+    console.log("Client stopped manually.");
+    manuallyClosed = true;
+
+    if (client) {
+        client.close();
     }
-});
 
-client.on("error", (error) => {
-    console.log("WebSocket Error:", error.message);
-});
-
-client.on("ping", () => {
-    console.log("Ping received from server!");
+    process.exit(0);
 });
