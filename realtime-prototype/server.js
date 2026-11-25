@@ -2,7 +2,6 @@
 require("dotenv").config();
 
 const dns = require("dns");
-
 dns.setServers(["8.8.8.8", "1.1.1.1"]);
 
 const WebSocket = require("ws");
@@ -19,9 +18,93 @@ let workflowEventsCollection;
 
 const server = new WebSocket.Server({ port: PORT });
 
-console.log("WebSocket Server running on port 8080");
+console.log(`WebSocket Server running on port ${PORT}`);
 
-// Broadcast message to connected WebSocket clients
+const allowedEventTypes = [
+    "WORKFLOW_STARTED",
+    "WORKFLOW_COMPLETED",
+    "WORKFLOW_FAILED",
+    "STEP_STARTED",
+    "STEP_COMPLETED",
+    "STEP_FAILED",
+    "COMPENSATION_STARTED",
+    "COMPENSATION_COMPLETED",
+    "COMPENSATION_FAILED"
+];
+
+const allowedStatuses = [
+    "PENDING",
+    "RUNNING",
+    "COMPLETED",
+    "FAILED",
+    "COMPENSATING",
+    "ROLLED_BACK"
+];
+
+// Validate event using team leader's schema
+function validateEvent(event) {
+    if (!event || typeof event !== "object" || Array.isArray(event)) {
+        return "Event must be a JSON object";
+    }
+
+    const requiredFields = [
+        "eventId",
+        "tenantId",
+        "workflowId",
+        "executionId",
+        "eventType",
+        "status",
+        "timestamp",
+        "data"
+    ];
+
+    for (const field of requiredFields) {
+        if (event[field] === undefined || event[field] === null) {
+            return `Missing required field: ${field}`;
+        }
+    }
+
+    const idFields = [
+        "eventId",
+        "tenantId",
+        "workflowId",
+        "executionId"
+    ];
+
+    for (const field of idFields) {
+        if (typeof event[field] !== "string" || !event[field].trim()) {
+            return `Invalid field: ${field}`;
+        }
+    }
+
+    if (!allowedEventTypes.includes(event.eventType)) {
+        return "Invalid eventType";
+    }
+
+    if (!allowedStatuses.includes(event.status)) {
+        return "Invalid status";
+    }
+
+    if (
+        typeof event.timestamp !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T/.test(event.timestamp) ||
+        Number.isNaN(Date.parse(event.timestamp))
+    ) {
+        return "Invalid ISO timestamp";
+    }
+
+    if (
+        typeof event.data !== "object" ||
+        event.data === null ||
+        Array.isArray(event.data)
+    ) {
+        return "Data must be an object";
+    }
+
+    return null;
+}
+
+// Broadcast to connected clients
 function broadcast(data) {
     const message = JSON.stringify(data);
 
@@ -32,19 +115,21 @@ function broadcast(data) {
     });
 }
 
-// Trigger workflow when MongoDB detects a relevant event
+// Trigger workflow after MongoDB detects an event
 async function triggerWorkflow(event) {
     console.log("--------------------------------");
     console.log("WORKFLOW TRIGGER DETECTED!");
     console.log("Workflow ID:", event.workflowId);
     console.log("Event ID:", event.eventId);
+    console.log("Event Type:", event.eventType);
 
     const triggerData = {
         type: "WORKFLOW_TRIGGER",
         status: "TRIGGERED",
         eventId: event.eventId,
+        tenantId: event.tenantId,
         workflowId: event.workflowId,
-        executionId: event.executionId || null,
+        executionId: event.executionId,
         timestamp: new Date().toISOString()
     };
 
@@ -61,7 +146,7 @@ async function triggerWorkflow(event) {
     console.log("--------------------------------");
 }
 
-// Start MongoDB Change Stream listener
+// MongoDB Change Stream listener
 async function startMongoChangeStream() {
     if (!process.env.MONGODB_URI) {
         throw new Error("MONGODB_URI missing in .env file");
@@ -97,15 +182,15 @@ async function startMongoChangeStream() {
         try {
             const event = change.fullDocument;
 
-            if (!event) return;
+            if (!event) {
+                console.log("Full document not available");
+                return;
+            }
 
-            if (
-                !event.eventId ||
-                !event.workflowId ||
-                !(event.eventType || event.type) ||
-                !event.status
-            ) {
-                console.log("Invalid workflow event detected");
+            const validationError = validateEvent(event);
+
+            if (validationError) {
+                console.log("Invalid MongoDB event:", validationError);
                 return;
             }
 
@@ -123,7 +208,7 @@ async function startMongoChangeStream() {
     });
 }
 
-// WebSocket client connections
+// WebSocket client connection
 server.on("connection", (socket) => {
     console.log("Client connected!");
 
@@ -136,46 +221,51 @@ server.on("connection", (socket) => {
 
     socket.on("message", async (data) => {
         try {
-            const event = JSON.parse(data.toString());
+            let event;
 
-            if (
-                !event.eventId ||
-                !event.workflowId ||
-                !(event.eventType || event.type) ||
-                !event.status
-            ) {
+            try {
+                event = JSON.parse(data.toString());
+            } catch {
                 socket.send(JSON.stringify({
                     type: "ERROR",
-                    message: "Missing required workflow event fields"
+                    message: "Invalid workflow event JSON"
                 }));
-
-                console.log("Invalid event rejected");
                 return;
             }
 
-            const receivedAt = new Date();
+            const validationError = validateEvent(event);
 
-            const eventTimestamp = event.timestamp
-                ? new Date(event.timestamp).getTime()
-                : NaN;
+            if (validationError) {
+                socket.send(JSON.stringify({
+                    type: "ERROR",
+                    message: validationError
+                }));
 
-            const logData = {
-                ...event,
-                eventType: event.eventType || event.type,
-                receivedAt: receivedAt.toISOString(),
-                latencyMs: Number.isFinite(eventTimestamp)
-                    ? Math.max(0, receivedAt.getTime() - eventTimestamp)
-                    : null
-            };
+                console.log("Invalid event rejected:", validationError);
+                return;
+            }
 
             if (!workflowEventsCollection) {
                 throw new Error("MongoDB is not connected yet");
             }
 
+            const receivedAt = new Date();
+
+            const eventTimestamp = new Date(event.timestamp).getTime();
+
+            const logData = {
+                ...event,
+                receivedAt: receivedAt.toISOString(),
+                latencyMs: Math.max(
+                    0,
+                    receivedAt.getTime() - eventTimestamp
+                )
+            };
+
             logEvent(logData);
 
-            // Save event to MongoDB.
-            // Change Stream will detect this insert automatically.
+            // Save event in MongoDB.
+            // Change Stream detects this insert and triggers workflow.
             await workflowEventsCollection.insertOne(logData);
 
             socket.send(JSON.stringify({
@@ -190,12 +280,10 @@ server.on("connection", (socket) => {
         } catch (error) {
             socket.send(JSON.stringify({
                 type: "ERROR",
-                message: error.message === "Invalid workflow event JSON"
-                    ? error.message
-                    : "Unable to process workflow event"
+                message: "Unable to process workflow event"
             }));
 
-            console.log("Event Error:", error.message);
+            console.error("Event Error:", error.message);
         }
     });
 

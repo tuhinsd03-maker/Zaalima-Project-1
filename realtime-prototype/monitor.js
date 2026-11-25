@@ -24,20 +24,22 @@ function getMonitoringStats() {
 
     const totalEvents = events.length;
 
-    const successfulEvents = events.filter(
-        event => event.status === "success"
+    const successfulEvents = events.filter(event =>
+        ["COMPLETED", "SUCCESS"].includes(
+            String(event.status).toUpperCase()
+        )
     ).length;
 
-    const failedEvents = events.filter(
-        event => event.status === "failed"
+    const failedEvents = events.filter(event =>
+        ["FAILED"].includes(String(event.status).toUpperCase())
     ).length;
 
-    const runningEvents = events.filter(
-        event => event.status === "running"
+    const runningEvents = events.filter(event =>
+        ["RUNNING"].includes(String(event.status).toUpperCase())
     ).length;
 
-    const pendingEvents = events.filter(
-        event => event.status === "pending"
+    const pendingEvents = events.filter(event =>
+        ["PENDING"].includes(String(event.status).toUpperCase())
     ).length;
 
     const otherEvents = totalEvents -
@@ -46,10 +48,16 @@ function getMonitoringStats() {
         runningEvents -
         pendingEvents;
 
-    const averageLatency = totalEvents
-        ? events.reduce(
-            (sum, event) => sum + (Number(event.latencyMs) || 0), 0
-        ) / totalEvents
+    const latencyEvents = events.filter(event =>
+        Number.isFinite(Number(event.latencyMs)) &&
+        event.latencyMs !== null &&
+        event.latencyMs !== ""
+    );
+
+    const averageLatency = latencyEvents.length
+        ? latencyEvents.reduce(
+            (sum, event) => sum + Number(event.latencyMs), 0
+        ) / latencyEvents.length
         : 0;
 
     const successRate = totalEvents
@@ -71,7 +79,12 @@ function getMonitoringStats() {
     console.log("--------------------------------");
     console.log("Success Rate:", successRate.toFixed(2) + "%");
     console.log("Failure Rate:", failureRate.toFixed(2) + "%");
-    console.log("Average Latency:", averageLatency.toFixed(2), "ms");
+    console.log(
+        "Average Latency:",
+        averageLatency.toFixed(2),
+        "ms"
+    );
+    console.log("Latency Records:", latencyEvents.length);
     console.log("--------------------------------");
 }
 
