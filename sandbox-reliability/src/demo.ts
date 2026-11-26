@@ -130,6 +130,15 @@ async function main() {
       command: ["echo", "week3-day1"],
     }),
   );
+
+  console.log("\n13) Week 3 Day 2: long job is stopped at the timeout:");
+  console.log(
+    await runInContainer({
+      image: "alpine:3.20",
+      command: ["sleep", "60"],
+      timeoutMs: 4_000,
+    }),
+  );
 }
 
 main();

@@ -17,7 +17,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Events + DLQ link | Week 2 Day 4 done |
 | Saga tests + docs | Week 2 Day 5 done |
 | Container runner basics | Week 3 Day 1 done |
-| Timeout handling | Week 3 Day 2 |
+| Timeout handling | Week 3 Day 2 done |
 | Cleanup + startup failures | Week 3 Day 3 |
 | Resource limits | Week 3 Day 4 |
 | Execution microservice | Week 3 Day 5 |
@@ -76,6 +76,10 @@ const r = await runInContainer({
 });
 // { ok: true, exitCode: 0, stdout: "hello\\n", ... }
 ```
+
+Day 2 adds a time limit (`timeoutMs`, default 30 s). If a run takes too long,
+the runner stops it, force-removes the container, and returns `timedOut: true`.
+The limit includes the image pull, so the first run of a new image may need a bigger value.
 
 Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`
