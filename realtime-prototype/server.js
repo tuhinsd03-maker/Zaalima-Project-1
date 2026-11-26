@@ -115,6 +115,32 @@ function broadcast(data) {
     });
 }
 
+// Send live execution trace to the event sender
+function sendLiveTrace(socket, event, receivedAt) {
+    const trace = {
+        type: "LIVE_EXECUTION_TRACE",
+        eventId: event.eventId,
+        tenantId: event.tenantId,
+        workflowId: event.workflowId,
+        executionId: event.executionId,
+        eventType: event.eventType,
+        status: event.status,
+        timestamp: event.timestamp,
+        receivedAt: receivedAt.toISOString(),
+        latencyMs: Math.max(
+            0,
+            receivedAt.getTime() - new Date(event.timestamp).getTime()
+        ),
+        data: event.data
+    };
+
+    if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify(trace));
+    }
+
+    console.log("LIVE EXECUTION TRACE:", trace);
+}
+
 // Trigger workflow after MongoDB detects an event
 async function triggerWorkflow(event) {
     console.log("--------------------------------");
@@ -267,6 +293,7 @@ server.on("connection", (socket) => {
             // Save event in MongoDB.
             // Change Stream detects this insert and triggers workflow.
             await workflowEventsCollection.insertOne(logData);
+            sendLiveTrace(socket, event, receivedAt);
 
             socket.send(JSON.stringify({
                 type: "ACKNOWLEDGEMENT",
