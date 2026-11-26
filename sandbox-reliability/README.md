@@ -18,7 +18,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Saga tests + docs | Week 2 Day 5 done |
 | Container runner basics | Week 3 Day 1 done |
 | Timeout handling | Week 3 Day 2 done |
-| Cleanup + startup failures | Week 3 Day 3 |
+| Cleanup + startup failures | Week 3 Day 3 done |
 | Resource limits | Week 3 Day 4 |
 | Execution microservice | Week 3 Day 5 |
 | Backend integrate + full tests | Week 3 Day 6 |
@@ -80,6 +80,12 @@ const r = await runInContainer({
 Day 2 adds a time limit (`timeoutMs`, default 30 s). If a run takes too long,
 the runner stops it, force-removes the container, and returns `timedOut: true`.
 The limit includes the image pull, so the first run of a new image may need a bigger value.
+
+Day 3 adds cleanup and start-failure handling:
+- `startFailed: true` means Docker could not start the container (bad image name, Docker not running, or the docker CLI is missing). The runner returns a result instead of throwing.
+- `startFailed: false` with `ok: false` means the run finished with an error exit code. Example: a missing command gives exit code 127, and `startFailed` stays `false`.
+- Every failed run force-removes its container, because `--rm` does not run when a container never started or was stopped.
+- `DOCKER_BIN` overrides the docker CLI path.
 
 Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`

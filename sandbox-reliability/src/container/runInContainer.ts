@@ -8,6 +8,12 @@ export const DEFAULT_CONTAINER_TIMEOUT_MS = 30_000;
 /** Time allowed for small helper calls such as `docker rm -f`. */
 const HELPER_TIMEOUT_MS = 15_000;
 
+/**
+ * Exit code Docker uses when `docker run` itself fails (bad image, daemon down).
+ * A container command that exits 125 on its own looks the same, so treat 125 as a start failure.
+ */
+const DOCKER_RUN_FAILED_EXIT_CODE = 125;
+
 export type ContainerRunInput = {
   /** Image name, e.g. "hello-world" or "alpine:3.20" */
   image: string;
@@ -29,23 +35,26 @@ export type ContainerRunResult = {
   durationMs: number;
   /** True when the run was stopped because it took longer than timeoutMs. */
   timedOut: boolean;
+  /** True when Docker could not start the container (bad image, Docker not running, CLI missing). */
+  startFailed: boolean;
   /** Name given to the container, so callers can check cleanup. */
   containerName: string;
   error?: string;
 };
 
-const WINDOWS_DOCKER_CANDIDATES = [
-  process.env.DOCKER_BIN,
-  "docker",
-  `${process.env.LOCALAPPDATA}\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`,
-  `${process.env.ProgramFiles}\\Docker\\Docker\\resources\\bin\\docker.exe`,
-].filter((value): value is string => Boolean(value));
-
-/** Resolves the docker CLI path on this machine. */
+/**
+ * Finds the docker CLI. DOCKER_BIN wins if set (even if the file is missing,
+ * so the run fails with a clear error). Then the Docker Desktop install folders, then PATH.
+ */
 export function resolveDockerBin(): string {
-  for (const candidate of WINDOWS_DOCKER_CANDIDATES) {
-    if (candidate === "docker") return candidate;
-    if (existsSync(candidate)) return candidate;
+  if (process.env.DOCKER_BIN) return process.env.DOCKER_BIN;
+
+  const installPaths = [
+    `${process.env.LOCALAPPDATA}\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`,
+    `${process.env.ProgramFiles}\\Docker\\Docker\\resources\\bin\\docker.exe`,
+  ];
+  for (const path of installPaths) {
+    if (existsSync(path)) return path;
   }
   return "docker";
 }
@@ -124,8 +133,10 @@ async function forceRemove(name: string): Promise<void> {
 }
 
 /**
- * Week 3 Day 1–2: run one command inside a Docker container with a time limit.
- * If the time limit is hit, the docker client is stopped and the container is force-removed.
+ * Week 3 Day 1–3: run one command inside a Docker container.
+ * - Time limit: if hit, the docker client is stopped and the container is force-removed.
+ * - Start failure: a bad image or missing Docker returns `startFailed: true` instead of throwing.
+ * - Cleanup: every failed run force-removes its container, so nothing is left running.
  */
 export async function runInContainer(
   input: ContainerRunInput,
@@ -143,6 +154,7 @@ export async function runInContainer(
 
   const buffers: Buffers = { stdout: "", stderr: "" };
   let timer: NodeJS.Timeout | undefined;
+  let result: ContainerRunResult;
 
   try {
     const child = spawnDocker(args);
@@ -159,43 +171,57 @@ export async function runInContainer(
 
     if (outcome.kind === "timeout") {
       child.kill();
-      await forceRemove(containerName);
-      return {
+      result = {
         ok: false,
         exitCode: null,
         stdout: buffers.stdout,
         stderr: buffers.stderr,
         durationMs: Date.now() - start,
         timedOut: true,
+        startFailed: false,
         containerName,
         error: `timed out after ${timeoutMs}ms`,
       };
+    } else {
+      const { exitCode } = outcome;
+      const ok = exitCode === 0;
+      const startFailed = exitCode === DOCKER_RUN_FAILED_EXIT_CODE;
+      const detail = buffers.stderr.trim() || `exit code ${exitCode}`;
+      result = {
+        ok,
+        exitCode,
+        stdout: buffers.stdout,
+        stderr: buffers.stderr,
+        durationMs: Date.now() - start,
+        timedOut: false,
+        startFailed,
+        containerName,
+        error: ok ? undefined : startFailed ? `container failed to start: ${detail}` : detail,
+      };
     }
-
-    const ok = outcome.exitCode === 0;
-    return {
-      ok,
-      exitCode: outcome.exitCode,
-      stdout: buffers.stdout,
-      stderr: buffers.stderr,
-      durationMs: Date.now() - start,
-      timedOut: false,
-      containerName,
-      error: ok ? undefined : buffers.stderr.trim() || `exit code ${outcome.exitCode}`,
-    };
   } catch (err) {
+    // The docker CLI could not be started at all (for example, not installed).
     const message = err instanceof Error ? err.message : String(err);
-    return {
+    result = {
       ok: false,
       exitCode: null,
       stdout: buffers.stdout,
       stderr: message,
       durationMs: Date.now() - start,
       timedOut: false,
+      startFailed: true,
       containerName,
-      error: message,
+      error: `could not run docker: ${message}`,
     };
   } finally {
     clearTimeout(timer);
   }
+
+  // --rm does not run when docker never started the container, or when we stopped it.
+  // So every failed run is force-removed here. A successful run is already removed by --rm
+  // (or kept on purpose when remove: false).
+  if (!result.ok) {
+    await forceRemove(containerName);
+  }
+  return result;
 }

@@ -139,6 +139,21 @@ async function main() {
       timeoutMs: 4_000,
     }),
   );
+
+  console.log("\n14) Week 3 Day 3: bad image name → start failure, nothing left behind:");
+  console.log(
+    await runInContainer({
+      image: "Bad Image!!",
+    }),
+  );
+
+  console.log("\n15) Week 3 Day 3: command does not exist → failed run, container removed:");
+  console.log(
+    await runInContainer({
+      image: "alpine:3.20",
+      command: ["no-such-command-zalima"],
+    }),
+  );
 }
 
 main();

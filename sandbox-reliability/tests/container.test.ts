@@ -92,3 +92,48 @@ describe("runInContainer timeout (Week 3 Day 2)", () => {
     expect(result.stdout.trim()).toBe("in-time");
   }, 120_000);
 });
+
+describe("runInContainer cleanup and start failures (Week 3 Day 3)", () => {
+  it.skipIf(!hasDocker)("reports a bad image name as a start failure and leaves no container", async () => {
+    const result = await runInContainer({
+      image: "Bad Image!!",
+      timeoutMs: 60_000,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.startFailed).toBe(true);
+    expect(result.timedOut).toBe(false);
+    expect(result.exitCode).toBe(125);
+    expect(result.error).toMatch(/container failed to start/i);
+    expect(await containerExists(result.containerName)).toBe(false);
+  }, 120_000);
+
+  it.skipIf(!hasDocker)("reports a missing command as a normal failed run and removes the container", async () => {
+    const result = await runInContainer({
+      image: "alpine:3.20",
+      command: ["no-such-command-zalima"],
+      timeoutMs: 60_000,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.startFailed).toBe(false);
+    expect(result.exitCode).toBe(127);
+    expect(await containerExists(result.containerName)).toBe(false);
+  }, 120_000);
+
+  it("reports a missing docker CLI without throwing", async () => {
+    const previous = process.env.DOCKER_BIN;
+    process.env.DOCKER_BIN = "Z:\\zalima-no-such-folder\\docker.exe";
+    try {
+      const result = await runInContainer({ image: "alpine:3.20", timeoutMs: 5_000 });
+
+      expect(result.ok).toBe(false);
+      expect(result.startFailed).toBe(true);
+      expect(result.exitCode).toBeNull();
+      expect(result.error).toMatch(/could not run docker/i);
+    } finally {
+      if (previous === undefined) delete process.env.DOCKER_BIN;
+      else process.env.DOCKER_BIN = previous;
+    }
+  });
+});
