@@ -6,6 +6,7 @@ const { connectDB } = require("./config/db");
 
 const tenantRoutes = require("./routes/tenantRoutes");
 const workflowRoutes = require("./routes/workflowRoutes");
+const executionRoutes = require("./routes/executionRoutes");
 
 const app = express();
 
@@ -15,6 +16,7 @@ app.use(express.json());
 
 app.use("/api/tenant", tenantRoutes);
 app.use("/api/workflows", workflowRoutes);
+app.use("/api/executions", executionRoutes);
 
 app.get("/", (req, res) => {
     res.status(200).json({
