@@ -154,6 +154,15 @@ async function main() {
       command: ["no-such-command-zalima"],
     }),
   );
+
+  console.log("\n16) Week 3 Day 4: job uses 200 MB but the limit is 32 MB → killed (exit 137):");
+  console.log(
+    await runInContainer({
+      image: "alpine:3.20",
+      command: ["sh", "-c", 'x=$(head -c 200000000 /dev/zero | tr "\\0" a); echo ${#x}'],
+      limits: { memoryMb: 32 },
+    }),
+  );
 }
 
 main();

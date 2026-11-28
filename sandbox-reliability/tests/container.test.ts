@@ -137,3 +137,61 @@ describe("runInContainer cleanup and start failures (Week 3 Day 3)", () => {
     }
   });
 });
+
+describe("runInContainer resource limits (Week 3 Day 4)", () => {
+  it.skipIf(!hasDocker)("applies memory, process, and CPU limits inside the container", async () => {
+    const result = await runInContainer({
+      image: "alpine:3.20",
+      command: [
+        "sh",
+        "-c",
+        "cat /sys/fs/cgroup/memory.max; cat /sys/fs/cgroup/pids.max; cat /sys/fs/cgroup/cpu.max",
+      ],
+      limits: { memoryMb: 64, pidsLimit: 64, cpus: 0.5 },
+      timeoutMs: 60_000,
+    });
+
+    expect(result.ok).toBe(true);
+    const [memory, pids, cpu] = result.stdout.trim().split("\n");
+    expect(memory).toBe(String(64 * 1024 * 1024));
+    expect(pids).toBe("64");
+    expect(cpu).toBe("50000 100000");
+  }, 120_000);
+
+  it.skipIf(!hasDocker)("has no network by default", async () => {
+    const result = await runInContainer({
+      image: "alpine:3.20",
+      command: ["sh", "-c", "ls /sys/class/net"],
+      timeoutMs: 60_000,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.stdout.trim()).toBe("lo");
+  }, 120_000);
+
+  it.skipIf(!hasDocker)("kills a job that uses more memory than its limit", async () => {
+    const result = await runInContainer({
+      image: "alpine:3.20",
+      command: ["sh", "-c", 'x=$(head -c 200000000 /dev/zero | tr "\\0" a); echo ${#x}'],
+      limits: { memoryMb: 32 },
+      timeoutMs: 60_000,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.timedOut).toBe(false);
+    expect(result.exitCode).toBe(137);
+    expect(await containerExists(result.containerName)).toBe(false);
+  }, 120_000);
+
+  it("rejects invalid limits without starting a container", async () => {
+    const result = await runInContainer({
+      image: "alpine:3.20",
+      limits: { memoryMb: 1 },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.startFailed).toBe(false);
+    expect(result.exitCode).toBeNull();
+    expect(result.error).toMatch(/invalid limits: memoryMb/);
+  });
+});

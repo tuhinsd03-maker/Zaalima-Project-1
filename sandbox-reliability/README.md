@@ -19,7 +19,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Container runner basics | Week 3 Day 1 done |
 | Timeout handling | Week 3 Day 2 done |
 | Cleanup + startup failures | Week 3 Day 3 done |
-| Resource limits | Week 3 Day 4 |
+| Resource limits | Week 3 Day 4 done |
 | Execution microservice | Week 3 Day 5 |
 | Backend integrate + full tests | Week 3 Day 6 |
 
@@ -86,6 +86,27 @@ Day 3 adds cleanup and start-failure handling:
 - `startFailed: false` with `ok: false` means the run finished with an error exit code. Example: a missing command gives exit code 127, and `startFailed` stays `false`.
 - Every failed run force-removes its container, because `--rm` does not run when a container never started or was stopped.
 - `DOCKER_BIN` overrides the docker CLI path.
+
+Day 4 adds resource limits. Every run gets safe defaults, and you can change any of them with `limits`:
+
+| Limit | Default | Docker flag |
+|---|---|---|
+| `memoryMb` | 256 | `--memory` (swap is turned off by setting `--memory-swap` to the same value) |
+| `cpus` | 1 | `--cpus` |
+| `pidsLimit` | 128 | `--pids-limit` |
+| `network` | `"none"` (no network) | `--network` |
+
+```ts
+const r = await runInContainer({
+  image: "alpine:3.20",
+  command: ["sh", "-c", "..."],
+  limits: { memoryMb: 64, cpus: 0.5 },
+});
+```
+
+- A job that uses more memory than its limit is killed by Docker. The result has `exitCode: 137`.
+- Bad limit values (for example `memoryMb: 1`) return `invalid limits` and do not start a container.
+- The default network is `none`, so a job cannot call out to the internet unless you set `network: "bridge"`.
 
 Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`

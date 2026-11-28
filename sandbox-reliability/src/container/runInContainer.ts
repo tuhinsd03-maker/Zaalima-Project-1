@@ -14,6 +14,26 @@ const HELPER_TIMEOUT_MS = 15_000;
  */
 const DOCKER_RUN_FAILED_EXIT_CODE = 125;
 
+/** Resource limits applied to every container run. Each field is optional; defaults are below. */
+export type ContainerLimits = {
+  /** Max memory in MB. Default 256. */
+  memoryMb?: number;
+  /** CPU share, e.g. 0.5 = half a core. Default 1. */
+  cpus?: number;
+  /** Max number of processes/threads inside the container. Default 128. */
+  pidsLimit?: number;
+  /** Docker network mode. "none" = no network access. Default "none". */
+  network?: "none" | "bridge";
+};
+
+/** Safe defaults: small memory, one CPU, few processes, and no network. */
+export const DEFAULT_LIMITS: Required<ContainerLimits> = {
+  memoryMb: 256,
+  cpus: 1,
+  pidsLimit: 128,
+  network: "none",
+};
+
 export type ContainerRunInput = {
   /** Image name, e.g. "hello-world" or "alpine:3.20" */
   image: string;
@@ -21,10 +41,12 @@ export type ContainerRunInput = {
   command?: string[];
   /** Auto-remove container after exit. Default true. */
   remove?: boolean;
-  /** Extra docker run args (limits are added on Day 4). */
+  /** Extra docker run args, added after the limits. */
   dockerArgs?: string[];
   /** Max time for the whole run. Default 30 seconds. */
   timeoutMs?: number;
+  /** CPU, memory, process, and network limits. Missing fields use DEFAULT_LIMITS. */
+  limits?: ContainerLimits;
 };
 
 export type ContainerRunResult = {
@@ -57,6 +79,40 @@ export function resolveDockerBin(): string {
     if (existsSync(path)) return path;
   }
   return "docker";
+}
+
+/** Returns a problem description, or null when the limits are usable. */
+export function checkLimits(limits: Required<ContainerLimits>): string | null {
+  if (!Number.isInteger(limits.memoryMb) || limits.memoryMb < 6) {
+    return "memoryMb must be a whole number of at least 6";
+  }
+  if (!(limits.cpus > 0)) {
+    return "cpus must be greater than 0";
+  }
+  if (!Number.isInteger(limits.pidsLimit) || limits.pidsLimit < 2) {
+    return "pidsLimit must be a whole number of at least 2";
+  }
+  if (limits.network !== "none" && limits.network !== "bridge") {
+    return 'network must be "none" or "bridge"';
+  }
+  return null;
+}
+
+/** Turns limits into docker run flags. */
+export function limitArgs(limits: Required<ContainerLimits>): string[] {
+  return [
+    "--memory",
+    `${limits.memoryMb}m`,
+    // Same value as memory = no extra swap, so the memory limit is the real limit.
+    "--memory-swap",
+    `${limits.memoryMb}m`,
+    "--cpus",
+    String(limits.cpus),
+    "--pids-limit",
+    String(limits.pidsLimit),
+    "--network",
+    limits.network,
+  ];
 }
 
 type Buffers = { stdout: string; stderr: string };
@@ -145,9 +201,32 @@ export async function runInContainer(
   const timeoutMs = input.timeoutMs ?? DEFAULT_CONTAINER_TIMEOUT_MS;
   const containerName = `zalima-${randomUUID().slice(0, 8)}`;
   const remove = input.remove !== false;
+  const limits: Required<ContainerLimits> = {
+    memoryMb: input.limits?.memoryMb ?? DEFAULT_LIMITS.memoryMb,
+    cpus: input.limits?.cpus ?? DEFAULT_LIMITS.cpus,
+    pidsLimit: input.limits?.pidsLimit ?? DEFAULT_LIMITS.pidsLimit,
+    network: input.limits?.network ?? DEFAULT_LIMITS.network,
+  };
+
+  const limitProblem = checkLimits(limits);
+  if (limitProblem) {
+    // Nothing was started, so there is nothing to clean up.
+    return {
+      ok: false,
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+      durationMs: Date.now() - start,
+      timedOut: false,
+      startFailed: false,
+      containerName,
+      error: `invalid limits: ${limitProblem}`,
+    };
+  }
 
   const args = ["run", "--name", containerName];
   if (remove) args.push("--rm");
+  args.push(...limitArgs(limits));
   if (input.dockerArgs?.length) args.push(...input.dockerArgs);
   args.push(input.image);
   if (input.command?.length) args.push(...input.command);
