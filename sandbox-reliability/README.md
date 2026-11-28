@@ -21,7 +21,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Cleanup + startup failures | Week 3 Day 3 done |
 | Resource limits | Week 3 Day 4 done |
 | Execution microservice | Week 3 Day 5 done |
-| Backend integrate + full tests | Week 3 Day 6 |
+| Backend integrate + full tests | Week 3 Day 6 done (client module; backend wiring left to team) |
 
 ## Why a sandbox
 Users write their own transformation scripts inside workflow nodes.
@@ -137,6 +137,25 @@ Rules for callers:
 - `dockerArgs` is not accepted, so a caller cannot add flags such as `--privileged` or mount host folders.
 - `timeoutMs` can be at most 5 minutes.
 - `GET /health` returns `{"status":"ok"}`.
+
+Day 6 adds a client for the workflow side (`src/integration/executionClient.ts`):
+
+```ts
+import { executeRemote, toStepOutcome } from "./src/integration/executionClient.js";
+
+const response = await executeRemote("http://127.0.0.1:4000", {
+  image: "alpine:3.20",
+  command: ["echo", "hello"],
+  timeoutMs: 10_000,
+});
+const step = toStepOutcome(response);
+// step.status: "COMPLETED" | "FAILED"
+// step.reason: "OK" | "TIMEOUT" | "ERROR"
+```
+
+- `executeRemote` never throws. A service that is down, a bad request, or a client wait limit all return `ok: false` with a clear `error`.
+- `toStepOutcome` maps the result to the team's status words (`COMPLETED` / `FAILED`) and a reason.
+- The workflow backend (`backend/services/executionServices.js`) is not changed in this module. Wiring it in is the team's decision.
 
 Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`
