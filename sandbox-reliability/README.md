@@ -20,7 +20,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Timeout handling | Week 3 Day 2 done |
 | Cleanup + startup failures | Week 3 Day 3 done |
 | Resource limits | Week 3 Day 4 done |
-| Execution microservice | Week 3 Day 5 |
+| Execution microservice | Week 3 Day 5 done |
 | Backend integrate + full tests | Week 3 Day 6 |
 
 ## Why a sandbox
@@ -107,6 +107,36 @@ const r = await runInContainer({
 - A job that uses more memory than its limit is killed by Docker. The result has `exitCode: 137`.
 - Bad limit values (for example `memoryMb: 1`) return `invalid limits` and do not start a container.
 - The default network is `none`, so a job cannot call out to the internet unless you set `network: "bridge"`.
+
+Day 5 wraps the runner in an HTTP service (`src/service/executionService.ts`, Node built-in `http`, no new dependencies).
+
+Start it:
+```
+npm run serve            # listens on http://127.0.0.1:4000 (set PORT / HOST to change)
+```
+
+Call it:
+```
+curl -X POST http://127.0.0.1:4000/execute -H "content-type: application/json" \
+  -d '{"image":"alpine:3.20","command":["echo","hello"],"timeoutMs":10000,"limits":{"memoryMb":64}}'
+```
+
+Response (always the same shape):
+```json
+{ "ok": true, "exitCode": 0, "stdout": "hello\n", "stderr": "", "timedOut": false, "durationMs": 713, "error": null }
+```
+
+| Status | Meaning |
+|---|---|
+| 200 | A run happened. Check `ok`, `timedOut`, `exitCode`, and `error` in the body. |
+| 400 | Bad request (invalid JSON, missing `image`, bad limits, unknown field). Nothing ran. |
+| 404 / 405 | Unknown path or wrong method. |
+| 413 | Body is larger than 64 KB. |
+
+Rules for callers:
+- `dockerArgs` is not accepted, so a caller cannot add flags such as `--privileged` or mount host folders.
+- `timeoutMs` can be at most 5 minutes.
+- `GET /health` returns `{"status":"ok"}`.
 
 Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`

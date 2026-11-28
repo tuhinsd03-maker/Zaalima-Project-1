@@ -7,7 +7,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "demo": "tsx src/demo.ts"
+    "demo": "tsx src/demo.ts",
+    "serve": "tsx src/service/main.ts"
   },
   "dependencies": {
     "isolated-vm": "^5.0.1"
