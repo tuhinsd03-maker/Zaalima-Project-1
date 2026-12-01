@@ -1,18 +1,66 @@
 const {
     createWorkflow,
-    getTenantWorkflows
+    getTenantWorkflows,
+    validateWorkflowReachability
 } = require("../services/workflowServices");
 
 const { ObjectId } = require("mongodb");
 
+const {
+    validateWorkflow,
+    validateWorkflowEdges,
+} = require("../utils/dagValidation");
+
+const {
+        detectworkflowLoops
+} = require("../utils/detectworkflowLoops");
+
 const createWorkflowController = async (req, res) => {
     try {
-        const { name, description } = req.body;
+        const { name, description, nodes = [], edges = [] } = req.body;
+
+        const nodeErrors = validateWorkflow(nodes);
+
+        if (nodeErrors.length > 0) {
+            return res.status(400).json({
+                message: "Workflow node validation failed",
+                errors: nodeErrors
+            });
+        }
+        const edgeErrors = validateWorkflowEdges(nodes, edges);
+
+        if (edgeErrors.length > 0) {
+            return res.status(400).json({
+                message: "Workflow edge validation failed",
+                errors: edgeErrors
+            });
+        }
+
+        if (detectworkflowLoops(nodes, edges)) {
+            return res.status(400).json({
+                message: "Workflow contains a cycle",
+                errors: ["Circular connections are not allowed"]
+            });
+        }
+
+        const reachabilityResult = validateWorkflowReachability(
+           nodes,
+           edges
+           );
+
+        if (!reachabilityResult.isValid) {
+            return res.status(400).json({
+                message: "Workflow reachability validation failed",
+                errors: reachabilityResult.unreachableNodes
+                });
+        }
 
         const workflow = await createWorkflow({
             tenantId: req.tenant._id,
             name,
-            description
+            description,
+            nodes,
+            edges
         });
 
         res.status(201).json({
