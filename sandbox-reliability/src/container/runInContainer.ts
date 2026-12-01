@@ -115,6 +115,25 @@ export function limitArgs(limits: Required<ContainerLimits>): string[] {
   ];
 }
 
+/**
+ * Security flags applied to every run (Week 3 Day 1 of the security week).
+ * - no Linux capabilities (cap-drop ALL)
+ * - no way to gain privileges later (no-new-privileges)
+ * - read-only root filesystem, with a small writable /tmp that cannot run programs
+ * - runs as "nobody" (uid/gid 65534), not root
+ */
+export const SECURITY_ARGS: readonly string[] = [
+  "--cap-drop",
+  "ALL",
+  "--security-opt",
+  "no-new-privileges",
+  "--read-only",
+  "--tmpfs",
+  "/tmp:rw,noexec,nosuid,size=64m",
+  "--user",
+  "65534:65534",
+];
+
 type Buffers = { stdout: string; stderr: string };
 
 function spawnDocker(args: string[]): ChildProcess {
@@ -227,6 +246,7 @@ export async function runInContainer(
   const args = ["run", "--name", containerName];
   if (remove) args.push("--rm");
   args.push(...limitArgs(limits));
+  args.push(...SECURITY_ARGS);
   if (input.dockerArgs?.length) args.push(...input.dockerArgs);
   args.push(input.image);
   if (input.command?.length) args.push(...input.command);

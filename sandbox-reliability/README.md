@@ -160,6 +160,20 @@ const step = toStepOutcome(response);
 Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`
 
+## Container security defaults (Security week, Day 1)
+Every container run now starts locked down:
+
+| Setting | What it does |
+|---|---|
+| `--cap-drop ALL` | Removes all Linux capabilities |
+| `--security-opt no-new-privileges` | The job cannot gain new privileges |
+| `--read-only` | The root filesystem cannot be written |
+| `--tmpfs /tmp:rw,noexec,nosuid,size=64m` | Small writable `/tmp`; programs cannot run from it |
+| `--user 65534:65534` | Runs as `nobody`, not root |
+
+These flags are always on. Callers cannot turn them off through the HTTP service.
+Tests are in `tests/containerSecurity.test.ts`.
+
 ## Commands
 ```
 npm install
