@@ -105,7 +105,10 @@ const validateWorkflowReachability = (nodes, edges) => {
     );
 
     if (!startNode || !endNode) {
-        return ["Start or End node is missing"];
+        return {
+        isValid: false,
+        unreachableNodes: ["Start or End node is missing"]
+        };
     }
 
     const traverse = (startId, graph) => {
