@@ -22,11 +22,27 @@ import '@xyflow/react/dist/style.css'
 import { validateWorkflow } from '../utils/validateWorkflow'
 import { detectWorkflowLoops } from '../utils/detectWorkflowLoops'
 
+// Condition Types
+type ConditionOperator =
+  | 'equals'
+  | 'notEquals'
+  | 'greaterThan'
+  | 'lessThan'
+  | 'contains'
+  | 'isEmpty'
+
+type WorkflowCondition = {
+  field: string
+  operator: ConditionOperator
+  value: string
+}
+
 // Node Data Type
 type WorkflowNodeData = {
   label: string
   description: string
   nodeType: string
+  condition?: WorkflowCondition
 }
 
 type WorkflowCanvasNode = Node<WorkflowNodeData>
@@ -261,6 +277,14 @@ function WorkflowCanvasContent() {
           label,
           description: `${label} workflow step`,
           nodeType: type,
+
+          ...(type === 'condition' && {
+            condition: {
+              field: '',
+              operator: 'equals',
+              value: '',
+            },
+          }),
         },
         style: getNodeStyle(type),
       }
@@ -277,51 +301,53 @@ function WorkflowCanvasContent() {
       setEdges((currentEdges) =>
         addEdge(connection, currentEdges)
       )
+
       setHasValidated(false)
     },
     [setEdges]
   )
 
- // Validate Workflow
-const handleValidateWorkflow = () => {
-  const errors = validateWorkflow(nodes)
+  // Validate Workflow
+  const handleValidateWorkflow = () => {
+    const errors = validateWorkflow(nodes)
 
-  const hasLoop = detectWorkflowLoops(nodes, edges)
+    const hasLoop = detectWorkflowLoops(nodes, edges)
 
-  if (hasLoop) {
-    errors.push(
-      'Workflow contains a loop. Please remove circular connections.'
-    )
-  }
-
-  setValidationErrors(errors)
-  setHasValidated(true)
-
-  if (errors.length === 0) {
-    const workflowJSON = {
-      nodes: nodes.map(({ id, type, position, data }) => ({
-        id,
-        type,
-        position,
-        data,
-      })),
-      edges: edges.map(
-        ({ id, source, target, sourceHandle, targetHandle }) => ({
-          id,
-          source,
-          target,
-          sourceHandle,
-          targetHandle,
-        })
-      ),
+    if (hasLoop) {
+      errors.push(
+        'Workflow contains a loop. Please remove circular connections.'
+      )
     }
 
-    console.log(
-      'Validated Workflow JSON:',
-      JSON.stringify(workflowJSON, null, 2)
-    )
+    setValidationErrors(errors)
+    setHasValidated(true)
+
+    if (errors.length === 0) {
+      const workflowJSON = {
+        nodes: nodes.map(({ id, type, position, data }) => ({
+          id,
+          type,
+          position,
+          data,
+        })),
+
+        edges: edges.map(
+          ({ id, source, target, sourceHandle, targetHandle }) => ({
+            id,
+            source,
+            target,
+            sourceHandle,
+            targetHandle,
+          })
+        ),
+      }
+
+      console.log(
+        'Validated Workflow JSON:',
+        JSON.stringify(workflowJSON, null, 2)
+      )
+    }
   }
-}
 
   // Update Selected Node
   const updateSelectedNode = (
@@ -335,6 +361,43 @@ const handleValidateWorkflow = () => {
       data: {
         ...selectedNode.data,
         [field]: value,
+      },
+    }
+
+    setNodes((currentNodes) =>
+      currentNodes.map((node) =>
+        node.id === selectedNode.id ? updatedNode : node
+      )
+    )
+
+    setSelectedNode(updatedNode)
+    setHasValidated(false)
+  }
+
+  // Update Condition Configuration
+  const updateCondition = <K extends keyof WorkflowCondition,>(
+    field: K,
+    value: WorkflowCondition[K]
+  ) => {
+    if (!selectedNode || selectedNode.data.nodeType !== 'condition') {
+      return
+    }
+
+    const currentCondition: WorkflowCondition =
+      selectedNode.data.condition ?? {
+        field: '',
+        operator: 'equals',
+        value: '',
+      }
+
+    const updatedNode: WorkflowCanvasNode = {
+      ...selectedNode,
+      data: {
+        ...selectedNode.data,
+        condition: {
+          ...currentCondition,
+          [field]: value,
+        },
       },
     }
 
@@ -494,6 +557,7 @@ const handleValidateWorkflow = () => {
             </button>
           </div>
 
+          {/* Node Type */}
           <div style={{ marginBottom: '18px' }}>
             <label
               style={{
@@ -519,6 +583,7 @@ const handleValidateWorkflow = () => {
             </div>
           </div>
 
+          {/* Node Name */}
           <div style={{ marginBottom: '18px' }}>
             <label
               style={{
@@ -548,6 +613,7 @@ const handleValidateWorkflow = () => {
             />
           </div>
 
+          {/* Description */}
           <div style={{ marginBottom: '18px' }}>
             <label
               style={{
@@ -577,6 +643,115 @@ const handleValidateWorkflow = () => {
               }}
             />
           </div>
+
+          {/* Condition Configuration */}
+          {selectedNode.data.nodeType === 'condition' && (
+            <div style={{ marginBottom: '18px' }}>
+              <h4 style={{ marginBottom: '15px' }}>
+                Condition Configuration
+              </h4>
+
+              {/* Field Name */}
+              <div style={{ marginBottom: '18px' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    marginBottom: '8px',
+                  }}
+                >
+                  Field Name
+                </label>
+
+                <input
+                  type="text"
+                  placeholder="e.g. department"
+                  value={selectedNode.data.condition?.field ?? ''}
+                  onChange={(event) =>
+                    updateCondition('field', event.target.value)
+                  }
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #dcd8f5',
+                    borderRadius: '7px',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+
+              {/* Operator */}
+              <div style={{ marginBottom: '18px' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    marginBottom: '8px',
+                  }}
+                >
+                  Operator
+                </label>
+
+                <select
+                  value={
+                    selectedNode.data.condition?.operator ?? 'equals'
+                  }
+                  onChange={(event) =>
+                    updateCondition(
+                      'operator',
+                      event.target.value as ConditionOperator
+                    )
+                  }
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #dcd8f5',
+                    borderRadius: '7px',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <option value="equals">Equals</option>
+                  <option value="notEquals">Not Equals</option>
+                  <option value="greaterThan">Greater Than</option>
+                  <option value="lessThan">Less Than</option>
+                  <option value="contains">Contains</option>
+                  <option value="isEmpty">Is Empty</option>
+                </select>
+              </div>
+
+              {/* Comparison Value */}
+              <div style={{ marginBottom: '18px' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    marginBottom: '8px',
+                  }}
+                >
+                  Comparison Value
+                </label>
+
+                <input
+                  type="text"
+                  placeholder="e.g. Engineering"
+                  value={selectedNode.data.condition?.value ?? ''}
+                  onChange={(event) =>
+                    updateCondition('value', event.target.value)
+                  }
+                  style={{
+                    width: '100%',
+                    padding: '10px',
+                    border: '1px solid #dcd8f5',
+                    borderRadius: '7px',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </aside>
       )}
     </div>
