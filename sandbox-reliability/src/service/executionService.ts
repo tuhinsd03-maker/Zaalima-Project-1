@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   DEFAULT_CONTAINER_TIMEOUT_MS,
   DEFAULT_LIMITS,
+  checkIsolationId,
   checkLimits,
   runInContainer,
   type ContainerLimits,
@@ -30,7 +31,15 @@ export type ParseResult =
   | { ok: true; value: ContainerRunInput }
   | { ok: false; error: string };
 
-const ALLOWED_FIELDS = new Set(["image", "command", "timeoutMs", "remove", "limits"]);
+const ALLOWED_FIELDS = new Set([
+  "image",
+  "command",
+  "timeoutMs",
+  "remove",
+  "limits",
+  "tenantId",
+  "executionId",
+]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -54,7 +63,7 @@ export function parseExecuteRequest(raw: unknown): ParseResult {
     }
   }
 
-  const { image, command, timeoutMs, remove, limits } = raw;
+  const { image, command, timeoutMs, remove, limits, tenantId, executionId } = raw;
 
   if (typeof image !== "string" || image.trim().length === 0) {
     return { ok: false, error: "image must be a non-empty string" };
@@ -76,6 +85,26 @@ export function parseExecuteRequest(raw: unknown): ParseResult {
 
   if (remove !== undefined && typeof remove !== "boolean") {
     return { ok: false, error: "remove must be true or false" };
+  }
+
+  let effectiveTenantId: string | undefined;
+  if (tenantId !== undefined) {
+    if (typeof tenantId !== "string") {
+      return { ok: false, error: "tenantId must be a string" };
+    }
+    const tenantProblem = checkIsolationId("tenantId", tenantId);
+    if (tenantProblem) return { ok: false, error: tenantProblem };
+    effectiveTenantId = tenantId;
+  }
+
+  let effectiveExecutionId: string | undefined;
+  if (executionId !== undefined) {
+    if (typeof executionId !== "string") {
+      return { ok: false, error: "executionId must be a string" };
+    }
+    const executionProblem = checkIsolationId("executionId", executionId);
+    if (executionProblem) return { ok: false, error: executionProblem };
+    effectiveExecutionId = executionId;
   }
 
   let merged: Required<ContainerLimits> = { ...DEFAULT_LIMITS };
@@ -103,6 +132,8 @@ export function parseExecuteRequest(raw: unknown): ParseResult {
       timeoutMs: effectiveTimeout,
       remove: remove as boolean | undefined,
       limits: merged,
+      tenantId: effectiveTenantId,
+      executionId: effectiveExecutionId,
     },
   };
 }

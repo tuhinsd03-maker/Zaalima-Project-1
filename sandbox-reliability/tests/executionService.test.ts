@@ -78,6 +78,8 @@ describe("toExecuteResponse", () => {
       timedOut: false,
       startFailed: false,
       containerName: "zalima-x",
+      tenantId: "local",
+      executionId: "exec_x",
     });
     expect(Object.keys(response).sort()).toEqual(
       ["durationMs", "error", "exitCode", "ok", "stderr", "stdout", "timedOut"].sort(),
@@ -139,7 +141,11 @@ describe("POST /execute over HTTP (Week 3 Day 5)", () => {
     const res = await fetch(`${base}/execute`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ image: "alpine:3.20", command: ["echo", "day5"] }),
+      body: JSON.stringify({
+        image: "alpine:3.20",
+        command: ["echo", "day5"],
+        timeoutMs: 60_000,
+      }),
     });
     expect(res.status).toBe(200);
     const body = await res.json();

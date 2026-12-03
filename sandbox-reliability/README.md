@@ -22,6 +22,11 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Resource limits | Week 3 Day 4 done |
 | Execution microservice | Week 3 Day 5 done |
 | Backend integrate + full tests | Week 3 Day 6 done (client module; backend wiring left to team) |
+| Container security defaults | Security week Day 1 done |
+| Tenant / execution isolation | Security week Day 2 done |
+| Parallel runs + error codes | Security week Day 3 |
+| Backend wire-up | Security week Day 4 |
+| Final reliability pass | Security week Day 5 |
 
 ## Why a sandbox
 Users write their own transformation scripts inside workflow nodes.
@@ -173,6 +178,23 @@ Every container run now starts locked down:
 
 These flags are always on. Callers cannot turn them off through the HTTP service.
 Tests are in `tests/containerSecurity.test.ts`.
+
+## Tenant isolation (Security week, Day 2)
+Every container run is labeled so one tenant cannot list or clean up another tenant's work:
+
+| Label | Meaning |
+|---|---|
+| `zalima.managed=true` | Created by our runner |
+| `zalima.tenant=<tenantId>` | Owner tenant |
+| `zalima.execution=<executionId>` | Workflow execution |
+
+- Container name shape: `zalima-<tenant>-<id>`
+- Defaults: `tenantId` = `local`, `executionId` = short random id
+- `listContainersForTenant(tenantId)` returns only that tenant's containers
+- `cleanupTenantContainers(tenantId)` removes only that tenant's containers
+- Bad ids are rejected (`letters`, digits, `.`, `_`, `-` only)
+
+`POST /execute` accepts optional `tenantId` and `executionId`. Tests: `tests/containerIsolation.test.ts`.
 
 ## Commands
 ```

@@ -14,6 +14,10 @@ export type RemoteRunRequest = {
   timeoutMs?: number;
   remove?: boolean;
   limits?: Partial<ContainerLimits>;
+  /** Tenant that owns this run. Used for container labels and isolation. */
+  tenantId?: string;
+  /** Workflow execution id stamped on the container. */
+  executionId?: string;
 };
 
 export type ExecuteClientOptions = {

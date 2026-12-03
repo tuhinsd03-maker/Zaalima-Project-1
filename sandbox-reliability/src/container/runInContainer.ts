@@ -34,6 +34,17 @@ export const DEFAULT_LIMITS: Required<ContainerLimits> = {
   network: "none",
 };
 
+/** Max length for tenantId / executionId (Docker label-safe). */
+export const MAX_ISOLATION_ID_LENGTH = 64;
+
+/** Characters allowed in tenantId and executionId. */
+const ISOLATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** Docker label keys used for tenant isolation. */
+export const LABEL_MANAGED = "zalima.managed";
+export const LABEL_TENANT = "zalima.tenant";
+export const LABEL_EXECUTION = "zalima.execution";
+
 export type ContainerRunInput = {
   /** Image name, e.g. "hello-world" or "alpine:3.20" */
   image: string;
@@ -47,6 +58,16 @@ export type ContainerRunInput = {
   timeoutMs?: number;
   /** CPU, memory, process, and network limits. Missing fields use DEFAULT_LIMITS. */
   limits?: ContainerLimits;
+  /**
+   * Tenant that owns this run. Used for labels and tenant-scoped cleanup.
+   * Default "local" when omitted. Must match Isolation ID rules.
+   */
+  tenantId?: string;
+  /**
+   * Workflow execution id. Used for labels. Default is a short random id.
+   * Must match Isolation ID rules.
+   */
+  executionId?: string;
 };
 
 export type ContainerRunResult = {
@@ -61,8 +82,35 @@ export type ContainerRunResult = {
   startFailed: boolean;
   /** Name given to the container, so callers can check cleanup. */
   containerName: string;
+  /** Tenant that owned this run. */
+  tenantId: string;
+  /** Execution id stamped on the container. */
+  executionId: string;
   error?: string;
 };
+
+/** Returns null when the id is usable, or a short problem description. */
+export function checkIsolationId(kind: "tenantId" | "executionId", value: string): string | null {
+  if (value.length < 1 || value.length > MAX_ISOLATION_ID_LENGTH) {
+    return `${kind} must be 1 to ${MAX_ISOLATION_ID_LENGTH} characters`;
+  }
+  if (!ISOLATION_ID_PATTERN.test(value)) {
+    return `${kind} may only use letters, digits, '.', '_' and '-'`;
+  }
+  return null;
+}
+
+/** Docker label args for one run. */
+export function isolationLabelArgs(tenantId: string, executionId: string): string[] {
+  return [
+    "--label",
+    `${LABEL_MANAGED}=true`,
+    "--label",
+    `${LABEL_TENANT}=${tenantId}`,
+    "--label",
+    `${LABEL_EXECUTION}=${executionId}`,
+  ];
+}
 
 /**
  * Finds the docker CLI. DOCKER_BIN wins if set (even if the file is missing,
@@ -208,18 +256,102 @@ async function forceRemove(name: string): Promise<void> {
 }
 
 /**
- * Week 3 Day 1–3: run one command inside a Docker container.
+ * Lists containers that belong to one tenant (running or stopped).
+ * Only containers with our managed label and that tenant label are returned.
+ */
+export async function listContainersForTenant(tenantId: string): Promise<string[]> {
+  const problem = checkIsolationId("tenantId", tenantId);
+  if (problem) return [];
+
+  const result = await runDockerOnce(
+    [
+      "ps",
+      "-a",
+      "--filter",
+      `label=${LABEL_MANAGED}=true`,
+      "--filter",
+      `label=${LABEL_TENANT}=${tenantId}`,
+      "--format",
+      "{{.Names}}",
+    ],
+    HELPER_TIMEOUT_MS,
+  );
+  return result.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Force-removes every container for one tenant.
+ * Never touches containers that belong to a different tenant.
+ */
+export async function cleanupTenantContainers(tenantId: string): Promise<{ removed: string[] }> {
+  const problem = checkIsolationId("tenantId", tenantId);
+  if (problem) {
+    return { removed: [] };
+  }
+
+  const names = await listContainersForTenant(tenantId);
+  for (const name of names) {
+    await forceRemove(name);
+  }
+  return { removed: names };
+}
+
+/**
+ * Run one command inside a Docker container with limits, security, and tenant isolation.
  * - Time limit: if hit, the docker client is stopped and the container is force-removed.
  * - Start failure: a bad image or missing Docker returns `startFailed: true` instead of throwing.
  * - Cleanup: every failed run force-removes its container, so nothing is left running.
+ * - Isolation: each run is labeled with tenantId and executionId for tenant-scoped list/cleanup.
  */
 export async function runInContainer(
   input: ContainerRunInput,
 ): Promise<ContainerRunResult> {
   const start = Date.now();
   const timeoutMs = input.timeoutMs ?? DEFAULT_CONTAINER_TIMEOUT_MS;
-  const containerName = `zalima-${randomUUID().slice(0, 8)}`;
+  const tenantId = input.tenantId ?? "local";
+  const executionId = input.executionId ?? randomUUID().slice(0, 8);
+  // Name includes a short tenant tag so operators can spot ownership in `docker ps`.
+  const containerName = `zalima-${tenantId.slice(0, 12)}-${randomUUID().slice(0, 8)}`;
   const remove = input.remove !== false;
+
+  const baseResult = {
+    containerName,
+    tenantId,
+    executionId,
+  };
+
+  const tenantProblem = checkIsolationId("tenantId", tenantId);
+  if (tenantProblem) {
+    return {
+      ok: false,
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+      durationMs: Date.now() - start,
+      timedOut: false,
+      startFailed: false,
+      ...baseResult,
+      error: `invalid isolation: ${tenantProblem}`,
+    };
+  }
+  const executionProblem = checkIsolationId("executionId", executionId);
+  if (executionProblem) {
+    return {
+      ok: false,
+      exitCode: null,
+      stdout: "",
+      stderr: "",
+      durationMs: Date.now() - start,
+      timedOut: false,
+      startFailed: false,
+      ...baseResult,
+      error: `invalid isolation: ${executionProblem}`,
+    };
+  }
+
   const limits: Required<ContainerLimits> = {
     memoryMb: input.limits?.memoryMb ?? DEFAULT_LIMITS.memoryMb,
     cpus: input.limits?.cpus ?? DEFAULT_LIMITS.cpus,
@@ -238,7 +370,7 @@ export async function runInContainer(
       durationMs: Date.now() - start,
       timedOut: false,
       startFailed: false,
-      containerName,
+      ...baseResult,
       error: `invalid limits: ${limitProblem}`,
     };
   }
@@ -247,6 +379,7 @@ export async function runInContainer(
   if (remove) args.push("--rm");
   args.push(...limitArgs(limits));
   args.push(...SECURITY_ARGS);
+  args.push(...isolationLabelArgs(tenantId, executionId));
   if (input.dockerArgs?.length) args.push(...input.dockerArgs);
   args.push(input.image);
   if (input.command?.length) args.push(...input.command);
@@ -278,7 +411,7 @@ export async function runInContainer(
         durationMs: Date.now() - start,
         timedOut: true,
         startFailed: false,
-        containerName,
+        ...baseResult,
         error: `timed out after ${timeoutMs}ms`,
       };
     } else {
@@ -294,7 +427,7 @@ export async function runInContainer(
         durationMs: Date.now() - start,
         timedOut: false,
         startFailed,
-        containerName,
+        ...baseResult,
         error: ok ? undefined : startFailed ? `container failed to start: ${detail}` : detail,
       };
     }
@@ -309,7 +442,7 @@ export async function runInContainer(
       durationMs: Date.now() - start,
       timedOut: false,
       startFailed: true,
-      containerName,
+      ...baseResult,
       error: `could not run docker: ${message}`,
     };
   } finally {
