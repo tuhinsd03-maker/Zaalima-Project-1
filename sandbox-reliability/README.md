@@ -25,7 +25,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Container security defaults | Security week Day 1 done |
 | Tenant / execution isolation | Security week Day 2 done |
 | Parallel runs + error codes | Security week Day 3 done |
-| Backend wire-up | Security week Day 4 |
+| Backend wire-up | Security week Day 4 done (share `executionServices.js` with Tuhin; backend/ not committed) |
 | Final reliability pass | Security week Day 5 |
 
 ## Why a sandbox
@@ -160,7 +160,24 @@ const step = toStepOutcome(response);
 
 - `executeRemote` never throws. A service that is down, a bad request, or a client wait limit all return `ok: false` with a clear `error`.
 - `toStepOutcome` maps the result to the team's status words (`COMPLETED` / `FAILED`) and a reason.
-- The workflow backend (`backend/services/executionServices.js`) is not changed in this module. Wiring it in is the team's decision.
+## Backend wire-up (Security week, Day 4)
+The `backend/` folder is local-only on this branch (listed in `.gitignore`).
+Share the updated `executionServices.js` with Tuhin on WhatsApp for review.
+
+Helper used by that file (also local): `backend/services/containerExecutionClient.js`
+
+Example container node data:
+```json
+{
+  "label": "Run echo",
+  "nodeType": "container",
+  "image": "alpine:3.20",
+  "command": ["echo", "hello"],
+  "timeoutMs": 10000
+}
+```
+
+Set `EXECUTION_SERVICE_URL` (default `http://127.0.0.1:4000`). Start this service with `npm run serve` in `sandbox-reliability` before running a workflow.
 
 Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`

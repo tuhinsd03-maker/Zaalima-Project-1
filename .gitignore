@@ -137,6 +137,10 @@ dist
 !.yarn/sdks
 !.yarn/versions
 
+# Team backend lives on main / is shared separately.
+# Keep local copies for Day 4 wiring, but do not commit from this branch.
+backend/
+
 # Vite files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
