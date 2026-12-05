@@ -26,7 +26,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Tenant / execution isolation | Security week Day 2 done |
 | Parallel runs + error codes | Security week Day 3 done |
 | Backend wire-up | Security week Day 4 done (share `executionServices.js` with Tuhin; backend/ not committed) |
-| Final reliability pass | Security week Day 5 |
+| Final reliability pass | Security week Day 5 done |
 
 ## Why a sandbox
 Users write their own transformation scripts inside workflow nodes.
@@ -231,10 +231,33 @@ Every result includes a stable `errorCode`:
 - `sweepLeftoverContainers()` removes every leftover managed container. The execution service calls this on startup (`npm run serve`).
 - Tests: `tests/containerDay3.test.ts`.
 
+## Security week final checklist (Day 5)
+Mapped to Tuhin's Docker & Execution Environment list:
+
+| Team item | Status |
+|---|---|
+| Integrate Docker with workflow execution | Done (`POST /execute` + client; backend wire shared separately) |
+| Isolated workflow execution environments | Done (containers + tenant labels) |
+| Container resource restrictions | Done (CPU, memory, pids, network none) |
+| Execution timeout handling | Done |
+| Handle Docker container failures | Done (`START_FAILED` / `COMMAND_FAILED`) |
+| Automatic container cleanup | Done (failed-run cleanup + startup sweep) |
+| Tenant execution isolation | Done |
+| Test multiple workflow executions | Done (`runManyInParallel`, 5 jobs) |
+| Execution environment error handling | Done (`errorCode`) |
+| Docker security and reliability testing | Done (security tests + final 102-test pass) |
+
+Final Day 5 verification (this machine):
+- `npm run typecheck` clean
+- `npm test` → **102 passed**
+- No leftover `zalima.managed` containers
+- `backend/` stays local / gitignored; share `executionServices.js` with Tuhin on WhatsApp
+
 ## Commands
 ```
 npm install
 npm test        # run tests
 npm run demo    # see the sandbox in action
 npm run typecheck
+npm run serve   # execution HTTP service (port 4000)
 ```
