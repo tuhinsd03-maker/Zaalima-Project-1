@@ -77,14 +77,16 @@ describe("toExecuteResponse", () => {
       durationMs: 12,
       timedOut: false,
       startFailed: false,
+      errorCode: "OK",
       containerName: "zalima-x",
       tenantId: "local",
       executionId: "exec_x",
     });
     expect(Object.keys(response).sort()).toEqual(
-      ["durationMs", "error", "exitCode", "ok", "stderr", "stdout", "timedOut"].sort(),
+      ["durationMs", "error", "errorCode", "exitCode", "ok", "stderr", "stdout", "timedOut"].sort(),
     );
     expect(response.error).toBeNull();
+    expect(response.errorCode).toBe("OK");
   });
 });
 
@@ -149,11 +151,17 @@ describe("POST /execute over HTTP (Week 3 Day 5)", () => {
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ ok: true, exitCode: 0, timedOut: false, error: null });
+    expect(body).toMatchObject({
+      ok: true,
+      exitCode: 0,
+      timedOut: false,
+      error: null,
+      errorCode: "OK",
+    });
     expect(body.stdout.trim()).toBe("day5");
     expect(typeof body.durationMs).toBe("number");
     expect(Object.keys(body).sort()).toEqual(
-      ["durationMs", "error", "exitCode", "ok", "stderr", "stdout", "timedOut"].sort(),
+      ["durationMs", "error", "errorCode", "exitCode", "ok", "stderr", "stdout", "timedOut"].sort(),
     );
   }, 120_000);
 
@@ -165,7 +173,7 @@ describe("POST /execute over HTTP (Week 3 Day 5)", () => {
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ ok: false, timedOut: true, exitCode: null });
+    expect(body).toMatchObject({ ok: false, timedOut: true, exitCode: null, errorCode: "TIMEOUT" });
     expect(body.error).toMatch(/timed out/);
   }, 120_000);
 

@@ -24,7 +24,7 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Backend integrate + full tests | Week 3 Day 6 done (client module; backend wiring left to team) |
 | Container security defaults | Security week Day 1 done |
 | Tenant / execution isolation | Security week Day 2 done |
-| Parallel runs + error codes | Security week Day 3 |
+| Parallel runs + error codes | Security week Day 3 done |
 | Backend wire-up | Security week Day 4 |
 | Final reliability pass | Security week Day 5 |
 
@@ -195,6 +195,24 @@ Every container run is labeled so one tenant cannot list or clean up another ten
 - Bad ids are rejected (`letters`, digits, `.`, `_`, `-` only)
 
 `POST /execute` accepts optional `tenantId` and `executionId`. Tests: `tests/containerIsolation.test.ts`.
+
+## Parallel runs, error codes, startup sweep (Security week, Day 3)
+
+Every result includes a stable `errorCode`:
+
+| Code | Meaning |
+|---|---|
+| `OK` | Command finished with exit code 0 |
+| `TIMEOUT` | Job was stopped at the time limit |
+| `START_FAILED` | Docker could not start the container |
+| `COMMAND_FAILED` | Container ran, command exited non-zero |
+| `INVALID_LIMITS` | Bad `limits` (nothing started) |
+| `INVALID_ISOLATION` | Bad `tenantId` / `executionId` |
+| `SERVICE_ERROR` | HTTP client could not reach the service |
+
+- `runManyInParallel(inputs)` runs several jobs at once and returns results in the same order.
+- `sweepLeftoverContainers()` removes every leftover managed container. The execution service calls this on startup (`npm run serve`).
+- Tests: `tests/containerDay3.test.ts`.
 
 ## Commands
 ```

@@ -1,6 +1,7 @@
 import {
   DEFAULT_CONTAINER_TIMEOUT_MS,
   type ContainerLimits,
+  type ExecutionErrorCode,
 } from "../container/runInContainer.js";
 import type { ExecuteResponse } from "../service/executionService.js";
 
@@ -39,10 +40,20 @@ export type StepOutcome = {
 function isExecuteResponse(value: unknown): value is ExecuteResponse {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
-  return typeof v.ok === "boolean" && typeof v.timedOut === "boolean" && typeof v.durationMs === "number";
+  return (
+    typeof v.ok === "boolean" &&
+    typeof v.timedOut === "boolean" &&
+    typeof v.durationMs === "number" &&
+    typeof v.errorCode === "string"
+  );
 }
 
-function failure(started: number, error: string, timedOut = false): ExecuteResponse {
+function failure(
+  started: number,
+  error: string,
+  timedOut = false,
+  errorCode: ExecutionErrorCode = "SERVICE_ERROR",
+): ExecuteResponse {
   return {
     ok: false,
     exitCode: null,
@@ -50,6 +61,7 @@ function failure(started: number, error: string, timedOut = false): ExecuteRespo
     stderr: "",
     timedOut,
     durationMs: Date.now() - started,
+    errorCode: timedOut ? "TIMEOUT" : errorCode,
     error,
   };
 }
@@ -100,14 +112,15 @@ export async function executeRemote(
 
 /** Maps a service result to a workflow step outcome (COMPLETED / FAILED with a reason). */
 export function toStepOutcome(response: ExecuteResponse): StepOutcome {
-  const reason: StepOutcome["reason"] = response.ok
-    ? "OK"
-    : response.timedOut
-      ? "TIMEOUT"
-      : "ERROR";
+  const reason: StepOutcome["reason"] =
+    response.ok || response.errorCode === "OK"
+      ? "OK"
+      : response.timedOut || response.errorCode === "TIMEOUT"
+        ? "TIMEOUT"
+        : "ERROR";
 
   return {
-    status: response.ok ? "COMPLETED" : "FAILED",
+    status: reason === "OK" ? "COMPLETED" : "FAILED",
     reason,
     output: {
       stdout: response.stdout,

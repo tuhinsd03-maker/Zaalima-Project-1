@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 export const DEFAULT_CONTAINER_TIMEOUT_MS = 30_000;
 
 /** Time allowed for small helper calls such as `docker rm -f`. */
-const HELPER_TIMEOUT_MS = 15_000;
+const HELPER_TIMEOUT_MS = 30_000;
 
 /**
  * Exit code Docker uses when `docker run` itself fails (bad image, daemon down).
@@ -70,6 +70,19 @@ export type ContainerRunInput = {
   executionId?: string;
 };
 
+/**
+ * Clear error codes for one run (Security week Day 3).
+ * SERVICE_ERROR is reserved for the HTTP client layer, not for this runner.
+ */
+export type ExecutionErrorCode =
+  | "OK"
+  | "TIMEOUT"
+  | "START_FAILED"
+  | "COMMAND_FAILED"
+  | "INVALID_LIMITS"
+  | "INVALID_ISOLATION"
+  | "SERVICE_ERROR";
+
 export type ContainerRunResult = {
   ok: boolean;
   exitCode: number | null;
@@ -80,6 +93,8 @@ export type ContainerRunResult = {
   timedOut: boolean;
   /** True when Docker could not start the container (bad image, Docker not running, CLI missing). */
   startFailed: boolean;
+  /** Stable code for the workflow side. */
+  errorCode: ExecutionErrorCode;
   /** Name given to the container, so callers can check cleanup. */
   containerName: string;
   /** Tenant that owned this run. */
@@ -239,47 +254,64 @@ export async function dockerAvailable(): Promise<boolean> {
 
 /** True if a container with this exact name still exists (running or stopped). */
 export async function containerExists(name: string): Promise<boolean> {
-  const result = await runDockerOnce(
-    ["ps", "-a", "-q", "--filter", `name=^${name}$`],
-    HELPER_TIMEOUT_MS,
-  );
-  return result.stdout.trim().length > 0;
+  try {
+    const result = await runDockerOnce(
+      ["ps", "-a", "-q", "--filter", `name=^${name}$`],
+      HELPER_TIMEOUT_MS,
+    );
+    return result.stdout.trim().length > 0;
+  } catch {
+    // Docker busy: assume it may still exist so callers retry cleanup.
+    return true;
+  }
 }
 
-/** Force-removes a container. Ignores errors, for example when it is already gone. */
+/** Force-removes a container. Retries once. Ignores errors when it is already gone. */
 async function forceRemove(name: string): Promise<void> {
-  try {
-    await runDockerOnce(["rm", "-f", name], HELPER_TIMEOUT_MS);
-  } catch {
-    // Already removed or Docker unavailable. Nothing more to do.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await runDockerOnce(["rm", "-f", name], HELPER_TIMEOUT_MS);
+      return;
+    } catch {
+      // Docker busy or already gone. Try once more, then give up.
+    }
   }
+}
+
+function parseNameList(stdout: string): string[] {
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 /**
  * Lists containers that belong to one tenant (running or stopped).
  * Only containers with our managed label and that tenant label are returned.
+ * Returns [] if Docker is busy or unavailable.
  */
 export async function listContainersForTenant(tenantId: string): Promise<string[]> {
   const problem = checkIsolationId("tenantId", tenantId);
   if (problem) return [];
 
-  const result = await runDockerOnce(
-    [
-      "ps",
-      "-a",
-      "--filter",
-      `label=${LABEL_MANAGED}=true`,
-      "--filter",
-      `label=${LABEL_TENANT}=${tenantId}`,
-      "--format",
-      "{{.Names}}",
-    ],
-    HELPER_TIMEOUT_MS,
-  );
-  return result.stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
+  try {
+    const result = await runDockerOnce(
+      [
+        "ps",
+        "-a",
+        "--filter",
+        `label=${LABEL_MANAGED}=true`,
+        "--filter",
+        `label=${LABEL_TENANT}=${tenantId}`,
+        "--format",
+        "{{.Names}}",
+      ],
+      HELPER_TIMEOUT_MS,
+    );
+    return parseNameList(result.stdout);
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -300,11 +332,57 @@ export async function cleanupTenantContainers(tenantId: string): Promise<{ remov
 }
 
 /**
+ * Lists every container created by our runner (any tenant).
+ * Used by the startup sweep to find leftovers after a crash.
+ * Returns [] if Docker is busy or unavailable.
+ */
+export async function listManagedContainers(): Promise<string[]> {
+  try {
+    const result = await runDockerOnce(
+      [
+        "ps",
+        "-a",
+        "--filter",
+        `label=${LABEL_MANAGED}=true`,
+        "--format",
+        "{{.Names}}",
+      ],
+      HELPER_TIMEOUT_MS,
+    );
+    return parseNameList(result.stdout);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Startup sweep: force-remove every leftover managed container.
+ * Call this when the execution service starts, so a previous crash does not leave jobs running.
+ */
+export async function sweepLeftoverContainers(): Promise<{ removed: string[] }> {
+  const names = await listManagedContainers();
+  for (const name of names) {
+    await forceRemove(name);
+  }
+  return { removed: names };
+}
+
+/**
+ * Runs several jobs at the same time and returns one result per input, in the same order.
+ */
+export async function runManyInParallel(
+  inputs: ContainerRunInput[],
+): Promise<ContainerRunResult[]> {
+  return Promise.all(inputs.map((input) => runInContainer(input)));
+}
+
+/**
  * Run one command inside a Docker container with limits, security, and tenant isolation.
  * - Time limit: if hit, the docker client is stopped and the container is force-removed.
  * - Start failure: a bad image or missing Docker returns `startFailed: true` instead of throwing.
  * - Cleanup: every failed run force-removes its container, so nothing is left running.
  * - Isolation: each run is labeled with tenantId and executionId for tenant-scoped list/cleanup.
+ * - errorCode: stable code for the workflow side (TIMEOUT, START_FAILED, ...).
  */
 export async function runInContainer(
   input: ContainerRunInput,
@@ -333,6 +411,7 @@ export async function runInContainer(
       durationMs: Date.now() - start,
       timedOut: false,
       startFailed: false,
+      errorCode: "INVALID_ISOLATION",
       ...baseResult,
       error: `invalid isolation: ${tenantProblem}`,
     };
@@ -347,6 +426,7 @@ export async function runInContainer(
       durationMs: Date.now() - start,
       timedOut: false,
       startFailed: false,
+      errorCode: "INVALID_ISOLATION",
       ...baseResult,
       error: `invalid isolation: ${executionProblem}`,
     };
@@ -370,6 +450,7 @@ export async function runInContainer(
       durationMs: Date.now() - start,
       timedOut: false,
       startFailed: false,
+      errorCode: "INVALID_LIMITS",
       ...baseResult,
       error: `invalid limits: ${limitProblem}`,
     };
@@ -411,6 +492,7 @@ export async function runInContainer(
         durationMs: Date.now() - start,
         timedOut: true,
         startFailed: false,
+        errorCode: "TIMEOUT",
         ...baseResult,
         error: `timed out after ${timeoutMs}ms`,
       };
@@ -427,6 +509,7 @@ export async function runInContainer(
         durationMs: Date.now() - start,
         timedOut: false,
         startFailed,
+        errorCode: ok ? "OK" : startFailed ? "START_FAILED" : "COMMAND_FAILED",
         ...baseResult,
         error: ok ? undefined : startFailed ? `container failed to start: ${detail}` : detail,
       };
@@ -442,6 +525,7 @@ export async function runInContainer(
       durationMs: Date.now() - start,
       timedOut: false,
       startFailed: true,
+      errorCode: "START_FAILED",
       ...baseResult,
       error: `could not run docker: ${message}`,
     };
@@ -454,6 +538,10 @@ export async function runInContainer(
   // (or kept on purpose when remove: false).
   if (!result.ok) {
     await forceRemove(containerName);
+    if (await containerExists(containerName)) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await forceRemove(containerName);
+    }
   }
   return result;
 }

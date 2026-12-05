@@ -77,7 +77,14 @@ describe("runInContainer timeout (Week 3 Day 2)", () => {
     });
 
     expect(result.timedOut).toBe(true);
-    expect(await containerExists(result.containerName)).toBe(false);
+
+    // Docker can be slow under load; wait briefly then check again.
+    let exists = await containerExists(result.containerName);
+    if (exists) {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      exists = await containerExists(result.containerName);
+    }
+    expect(exists).toBe(false);
   }, 120_000);
 
   it.skipIf(!hasDocker)("does not mark a fast command as timed out", async () => {

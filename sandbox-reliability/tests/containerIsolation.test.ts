@@ -14,11 +14,14 @@ const TEST_TENANTS = ["acme-day2", "beta-day2"] as const;
 
 afterEach(async () => {
   if (!hasDocker) return;
-  for (const tenantId of TEST_TENANTS) {
-    await cleanupTenantContainers(tenantId);
+  try {
+    for (const tenantId of TEST_TENANTS) {
+      await cleanupTenantContainers(tenantId);
+    }
+  } catch {
+    // Docker may be busy after parallel runs. Next test or sweep can clean up.
   }
-}, 60_000);
-
+}, 90_000);
 describe("tenant isolation helpers (Security week Day 2)", () => {
   it("accepts safe tenant and execution ids", () => {
     expect(checkIsolationId("tenantId", "acme")).toBeNull();

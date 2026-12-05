@@ -15,6 +15,7 @@ describe("toStepOutcome (Week 3 Day 6)", () => {
       stderr: "",
       timedOut: false,
       durationMs: 10,
+      errorCode: "OK",
       error: null,
     });
     expect(outcome).toMatchObject({ status: "COMPLETED", reason: "OK", error: null });
@@ -29,6 +30,7 @@ describe("toStepOutcome (Week 3 Day 6)", () => {
       stderr: "boom",
       timedOut: false,
       durationMs: 5,
+      errorCode: "COMMAND_FAILED",
       error: "boom",
     });
     expect(outcome).toMatchObject({ status: "FAILED", reason: "ERROR", error: "boom" });
@@ -42,6 +44,7 @@ describe("toStepOutcome (Week 3 Day 6)", () => {
       stderr: "",
       timedOut: true,
       durationMs: 4000,
+      errorCode: "TIMEOUT",
       error: "timed out after 4000ms",
     });
     expect(outcome).toMatchObject({ status: "FAILED", reason: "TIMEOUT" });
@@ -55,6 +58,7 @@ describe("executeRemote failure handling (Week 3 Day 6)", () => {
 
     expect(result.ok).toBe(false);
     expect(result.exitCode).toBeNull();
+    expect(result.errorCode).toBe("SERVICE_ERROR");
     expect(result.error).toMatch(/unreachable/);
   });
 

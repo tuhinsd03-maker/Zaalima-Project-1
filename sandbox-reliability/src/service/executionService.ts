@@ -8,6 +8,7 @@ import {
   type ContainerLimits,
   type ContainerRunInput,
   type ContainerRunResult,
+  type ExecutionErrorCode,
 } from "../container/runInContainer.js";
 
 /** Largest request body we accept. Stops very large uploads. */
@@ -24,6 +25,8 @@ export type ExecuteResponse = {
   stderr: string;
   timedOut: boolean;
   durationMs: number;
+  /** Stable code: OK, TIMEOUT, START_FAILED, COMMAND_FAILED, INVALID_LIMITS, ... */
+  errorCode: ExecutionErrorCode;
   error: string | null;
 };
 
@@ -147,6 +150,7 @@ export function toExecuteResponse(result: ContainerRunResult): ExecuteResponse {
     stderr: result.stderr,
     timedOut: result.timedOut,
     durationMs: result.durationMs,
+    errorCode: result.errorCode,
     error: result.error ?? null,
   };
 }
