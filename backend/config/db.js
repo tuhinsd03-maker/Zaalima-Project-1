@@ -34,9 +34,23 @@ const connectDB = async () => {
             { tenantId: 1, createdAt: -1 }
         );
 
-        console.log("Tenant and workflow indexes are ready!");
+        await db.collection("executions").createIndex(
+            { tenantId: 1, triggerEventId: 1 },
+            {
+                unique: true,
+                partialFilterExpression: { triggerEventId: { $type: "string" } }
+            }
+        );
+        await db.collection("executions").createIndex({ tenantId: 1, createdAt: -1 });
 
-        console.log("Tenant collection and indexes are ready!");
+        await db.collection("deadLetters").createIndex({ tenantId: 1, createdAt: -1 });
+        await db.collection("deadLetters").createIndex({ tenantId: 1, status: 1, createdAt: -1 });
+        await db.collection("websocketTickets").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+        await db.collection("tenantDailyUsage").createIndex({ tenantId: 1, day: 1 }, { unique: true });
+        await db.collection("tenantConcurrency").createIndex({ tenantId: 1 }, { unique: true });
+        await db.collection("tenantWorkflowUsage").createIndex({ tenantId: 1 }, { unique: true });
+
+        console.log("Tenant, workflow, and execution indexes are ready!");
 
         console.log("MongoDB connected successfully!");
 
@@ -55,4 +69,10 @@ const getDB = () => {
     return db;
 }
 
-module.exports = { connectDB, getDB };
+const closeDB = async () => {
+    if (client) await client.close();
+    client = null;
+    db = null;
+};
+
+module.exports = { connectDB, getDB, closeDB };

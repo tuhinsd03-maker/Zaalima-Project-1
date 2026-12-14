@@ -1,338 +1,124 @@
+const fs = require("node:fs");
+const envFile = require("node:path").join(__dirname, "..", "backend", ".env");
+if (fs.existsSync(envFile)) require("node:process").loadEnvFile(envFile);
 
-require("dotenv").config();
-
-const dns = require("dns");
-dns.setServers(["8.8.8.8", "1.1.1.1"]);
-
+const { createHash, randomUUID } = require("node:crypto");
+const { ObjectId } = require("mongodb");
 const WebSocket = require("ws");
 const { MongoClient } = require("mongodb");
-const { logEvent } = require("./logger");
 
-const PORT = 8080;
-const DB_NAME = "workflowDB";
-const COLLECTION_NAME = "workflowEvents";
-
+const PORT = Number(process.env.WS_PORT || 8080);
+const DB_NAME = process.env.MONGODB_DB || "zaalima";
+const COLLECTION_NAME = process.env.WORKFLOW_EVENTS_COLLECTION || "workflowEvents";
+const allowedOrigins = new Set((process.env.WS_ALLOWED_ORIGINS ||
+    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000").split(",").map(x => x.trim()));
 const mongoClient = new MongoClient(process.env.MONGODB_URI);
-
-let workflowEventsCollection;
-
-const server = new WebSocket.Server({ port: PORT });
-
-console.log(`WebSocket Server running on port ${PORT}`);
-
-const allowedEventTypes = [
-    "WORKFLOW_STARTED",
-    "WORKFLOW_COMPLETED",
-    "WORKFLOW_FAILED",
-    "STEP_STARTED",
-    "STEP_COMPLETED",
-    "STEP_FAILED",
-    "COMPENSATION_STARTED",
-    "COMPENSATION_COMPLETED",
-    "COMPENSATION_FAILED"
-];
-
-const allowedStatuses = [
-    "PENDING",
-    "RUNNING",
-    "COMPLETED",
-    "FAILED",
-    "COMPENSATING",
-    "ROLLED_BACK"
-];
-
-// Validate event using team leader's schema
-function validateEvent(event) {
-    if (!event || typeof event !== "object" || Array.isArray(event)) {
-        return "Event must be a JSON object";
+const server = new WebSocket.Server({
+    port: PORT,
+    maxPayload: 128 * 1024,
+    verifyClient: ({ origin, req }, done) => {
+        const url = new URL(req.url || "/", "http://127.0.0.1");
+        done(Boolean(origin && allowedOrigins.has(origin) && url.pathname === "/ws"));
     }
+});
+const socketsByTenant = new Map();
+const allowedEventTypes = new Set(["WORKFLOW_STARTED", "WORKFLOW_COMPLETED", "WORKFLOW_FAILED",
+    "STEP_STARTED", "STEP_COMPLETED", "STEP_FAILED", "COMPENSATION_STARTED",
+    "COMPENSATION_COMPLETED", "COMPENSATION_FAILED"]);
 
-    const requiredFields = [
-        "eventId",
-        "tenantId",
-        "workflowId",
-        "executionId",
-        "eventType",
-        "status",
-        "timestamp",
-        "data"
-    ];
-
-    for (const field of requiredFields) {
-        if (event[field] === undefined || event[field] === null) {
-            return `Missing required field: ${field}`;
-        }
+const broadcastTenant = (tenantId, event) => {
+    const sockets = socketsByTenant.get(String(tenantId));
+    if (!sockets) return;
+    const message = JSON.stringify(event);
+    for (const socket of sockets) {
+        if (socket.readyState === WebSocket.OPEN) socket.send(message);
     }
+};
 
-    const idFields = [
-        "eventId",
-        "tenantId",
-        "workflowId",
-        "executionId"
-    ];
+server.on("connection", async (socket, request) => {
+    try {
+        const url = new URL(request.url, "http://127.0.0.1");
+        const ticket = url.searchParams.get("ticket");
+        if (!ticket || ticket.length > 256) return socket.close(4401, "Unauthorized");
+        const tokenHash = createHash("sha256").update(ticket).digest("hex");
+        const collection = mongoClient.db(DB_NAME).collection("websocketTickets");
+        const deletion = await collection.findOneAndDelete({ tokenHash, expiresAt: { $gt: new Date() } });
+        const ticketDoc = deletion?.value || deletion;
+        if (!ticketDoc?.tenantId) return socket.close(4401, "Unauthorized");
 
-    for (const field of idFields) {
-        if (typeof event[field] !== "string" || !event[field].trim()) {
-            return `Invalid field: ${field}`;
-        }
-    }
-
-    if (!allowedEventTypes.includes(event.eventType)) {
-        return "Invalid eventType";
-    }
-
-    if (!allowedStatuses.includes(event.status)) {
-        return "Invalid status";
-    }
-
-    if (
-        typeof event.timestamp !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}T/.test(event.timestamp) ||
-        Number.isNaN(Date.parse(event.timestamp))
-    ) {
-        return "Invalid ISO timestamp";
-    }
-
-    if (
-        typeof event.data !== "object" ||
-        event.data === null ||
-        Array.isArray(event.data)
-    ) {
-        return "Data must be an object";
-    }
-
-    return null;
-}
-
-// Broadcast to connected clients
-function broadcast(data) {
-    const message = JSON.stringify(data);
-
-    server.clients.forEach((client) => {
-        if (client.readyState === WebSocket.OPEN) {
-            client.send(message);
-        }
-    });
-}
-
-// Send live execution trace to the event sender
-function sendLiveTrace(socket, event, receivedAt) {
-    const trace = {
-        type: "LIVE_EXECUTION_TRACE",
-        eventId: event.eventId,
-        tenantId: event.tenantId,
-        workflowId: event.workflowId,
-        executionId: event.executionId,
-        eventType: event.eventType,
-        status: event.status,
-        timestamp: event.timestamp,
-        receivedAt: receivedAt.toISOString(),
-        latencyMs: Math.max(
-            0,
-            receivedAt.getTime() - new Date(event.timestamp).getTime()
-        ),
-        data: event.data
-    };
-
-    if (socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify(trace));
-    }
-
-    console.log("LIVE EXECUTION TRACE:", trace);
-}
-
-// Trigger workflow after MongoDB detects an event
-async function triggerWorkflow(event) {
-    console.log("--------------------------------");
-    console.log("WORKFLOW TRIGGER DETECTED!");
-    console.log("Workflow ID:", event.workflowId);
-    console.log("Event ID:", event.eventId);
-    console.log("Event Type:", event.eventType);
-
-    const triggerData = {
-        type: "WORKFLOW_TRIGGER",
-        status: "TRIGGERED",
-        eventId: event.eventId,
-        tenantId: event.tenantId,
-        workflowId: event.workflowId,
-        executionId: event.executionId,
-        timestamp: new Date().toISOString()
-    };
-
-    broadcast(triggerData);
-
-    logEvent({
-        ...event,
-        triggerStatus: "TRIGGERED",
-        triggerSource: "MONGODB_CHANGE_STREAM",
-        triggeredAt: new Date().toISOString()
-    });
-
-    console.log("Workflow trigger broadcast completed!");
-    console.log("--------------------------------");
-}
-
-// MongoDB Change Stream listener
-async function startMongoChangeStream() {
-    if (!process.env.MONGODB_URI) {
-        throw new Error("MONGODB_URI missing in .env file");
-    }
-
-    await mongoClient.connect();
-
-    console.log("MongoDB Atlas connected successfully!");
-
-    const db = mongoClient.db(DB_NAME);
-
-    workflowEventsCollection = db.collection(COLLECTION_NAME);
-
-    const pipeline = [
-        {
-            $match: {
-                "ns.coll": COLLECTION_NAME,
-                operationType: {
-                    $in: ["insert", "update", "replace"]
-                }
-            }
-        }
-    ];
-
-    const changeStream = db.watch(pipeline, {
-        fullDocument: "updateLookup"
-    });
-
-    console.log("MongoDB Change Stream listening...");
-    console.log("Monitoring collection:", COLLECTION_NAME);
-
-    changeStream.on("change", async (change) => {
-        try {
-            const event = change.fullDocument;
-
-            if (!event) {
-                console.log("Full document not available");
-                return;
-            }
-
-            const validationError = validateEvent(event);
-
-            if (validationError) {
-                console.log("Invalid MongoDB event:", validationError);
-                return;
-            }
-
-            console.log("MongoDB Change Detected:", change.operationType);
-
-            await triggerWorkflow(event);
-
-        } catch (error) {
-            console.error("Change Stream Event Error:", error.message);
-        }
-    });
-
-    changeStream.on("error", (error) => {
-        console.error("Change Stream Error:", error.message);
-    });
-}
-
-// WebSocket client connection
-server.on("connection", (socket) => {
-    console.log("Client connected!");
-
-    socket.isAlive = true;
-
-    socket.on("pong", () => {
+        socket.tenantId = String(ticketDoc.tenantId);
         socket.isAlive = true;
-        console.log("Pong received! Client is active.");
-    });
-
-    socket.on("message", async (data) => {
-        try {
-            let event;
-
+        socket.on("pong", () => { socket.isAlive = true; });
+        if (!socketsByTenant.has(socket.tenantId)) socketsByTenant.set(socket.tenantId, new Set());
+        socketsByTenant.get(socket.tenantId).add(socket);
+        socket.send(JSON.stringify({ type: "STREAM_READY" }));
+        socket.on("message", async raw => {
             try {
-                event = JSON.parse(data.toString());
+                const body = JSON.parse(raw.toString());
+                if (!body || !ObjectId.isValid(body.workflowId) || !allowedEventTypes.has(body.eventType) ||
+                    !body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
+                    socket.send(JSON.stringify({ type: "ERROR", message: "Invalid workflow event" }));
+                    return;
+                }
+                const timestamp = new Date().toISOString();
+                const eventId = randomUUID();
+                await mongoClient.db(DB_NAME).collection(COLLECTION_NAME).insertOne({
+                    eventId, tenantId: socket.tenantId, workflowId: String(body.workflowId),
+                    executionId: String(body.executionId || eventId), eventType: body.eventType,
+                    status: "PENDING", timestamp, data: body.data,
+                    triggerStatus: "PENDING", receivedAt: timestamp
+                });
+                socket.send(JSON.stringify({ type: "ACKNOWLEDGEMENT", status: "received", eventId, timestamp }));
             } catch {
-                socket.send(JSON.stringify({
-                    type: "ERROR",
-                    message: "Invalid workflow event JSON"
-                }));
-                return;
+                socket.send(JSON.stringify({ type: "ERROR", message: "Unable to process workflow event" }));
             }
-
-            const validationError = validateEvent(event);
-
-            if (validationError) {
-                socket.send(JSON.stringify({
-                    type: "ERROR",
-                    message: validationError
-                }));
-
-                console.log("Invalid event rejected:", validationError);
-                return;
-            }
-
-            if (!workflowEventsCollection) {
-                throw new Error("MongoDB is not connected yet");
-            }
-
-            const receivedAt = new Date();
-
-            const eventTimestamp = new Date(event.timestamp).getTime();
-
-            const logData = {
-                ...event,
-                receivedAt: receivedAt.toISOString(),
-                latencyMs: Math.max(
-                    0,
-                    receivedAt.getTime() - eventTimestamp
-                )
-            };
-
-            logEvent(logData);
-
-            // Save event in MongoDB.
-            // Change Stream detects this insert and triggers workflow.
-            await workflowEventsCollection.insertOne(logData);
-            sendLiveTrace(socket, event, receivedAt);
-
-            socket.send(JSON.stringify({
-                type: "ACKNOWLEDGEMENT",
-                status: "received",
-                eventId: event.eventId,
-                timestamp: new Date().toISOString()
-            }));
-
-            console.log("Workflow event saved to MongoDB!");
-
-        } catch (error) {
-            socket.send(JSON.stringify({
-                type: "ERROR",
-                message: "Unable to process workflow event"
-            }));
-
-            console.error("Event Error:", error.message);
-        }
-    });
-
-    socket.on("close", () => {
-        console.log("Client disconnected!");
-    });
+        });
+        socket.on("close", () => {
+            const sockets = socketsByTenant.get(socket.tenantId);
+            sockets?.delete(socket);
+            if (sockets?.size === 0) socketsByTenant.delete(socket.tenantId);
+        });
+    } catch (error) {
+        console.error("WebSocket authorization failed:", error.message);
+        socket.close(1011, "Authorization failed");
+    }
 });
 
-// Heartbeat
-setInterval(() => {
-    server.clients.forEach((socket) => {
-        if (socket.isAlive === false) {
-            console.log("Client not responding. Terminating.");
-            return socket.terminate();
+const main = async () => {
+    if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI is required");
+    await mongoClient.connect();
+    const db = mongoClient.db(DB_NAME);
+    const stream = db.watch([{ $match: { "ns.coll": COLLECTION_NAME,
+        operationType: { $in: ["insert", "update", "replace"] } } }], { fullDocument: "updateLookup" });
+    stream.on("change", change => {
+        const event = change.fullDocument;
+        if (!event) return;
+        if (event.triggerStatus === "TRACE") {
+            broadcastTenant(event.tenantId, { type: "LIVE_EXECUTION_TRACE", ...event });
+            return;
         }
+        if (change.operationType === "insert" && event.triggerStatus === "PENDING") {
+            broadcastTenant(event.tenantId, {
+                type: "WORKFLOW_TRIGGER", eventId: event.eventId,
+                workflowId: event.workflowId, status: "TRIGGERED", timestamp: new Date().toISOString()
+            });
+        }
+    });
+    stream.on("error", error => console.error("Event stream error:", error.message));
+};
 
+setInterval(() => {
+    for (const socket of server.clients) {
+        if (socket.isAlive === false) {
+            socket.terminate();
+            continue;
+        }
         socket.isAlive = false;
         socket.ping();
-    });
-}, 5000);
+    }
+}, 30_000).unref();
 
-// Start MongoDB connection
-startMongoChangeStream().catch((error) => {
-    console.error("MongoDB Startup Error:", error.message);
-});
+server.on("listening", () => console.log(`Tenant-scoped WebSocket stream listening on ${PORT}`));
+process.once("SIGINT", async () => { server.close(); await mongoClient.close(); process.exit(0); });
+process.once("SIGTERM", async () => { server.close(); await mongoClient.close(); process.exit(0); });
+main().catch(error => { console.error("Realtime service startup failed:", error.message); process.exitCode = 1; });

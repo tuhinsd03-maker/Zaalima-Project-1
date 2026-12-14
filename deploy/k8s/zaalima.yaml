@@ -1,0 +1,234 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zaalima
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zaalima-config
+  namespace: zaalima
+data:
+  MONGODB_DB: zaalima
+  WORKFLOW_EVENTS_COLLECTION: workflowEvents
+  PORT: "3000"
+  SANDBOX_PORT: "4001"
+  API_RATE_LIMIT_MAX: "100"
+  WORKFLOW_EVENT_LISTENER_ENABLED: "false"
+  WS_PORT: "8080"
+  WS_ALLOWED_ORIGINS: "http://localhost:3000"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zaalima-api
+  namespace: zaalima
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: zaalima-api
+  template:
+    metadata:
+      labels:
+        app: zaalima-api
+    spec:
+      containers:
+        - name: api
+          image: zaalima-backend:demo
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: zaalima-config
+          env:
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: zaalima-secrets
+                  key: MONGODB_URI
+            - name: ADMIN_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: zaalima-secrets
+                  key: ADMIN_SECRET
+          resources:
+            requests:
+              cpu: 250m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zaalima-api
+  namespace: zaalima
+spec:
+  selector:
+    app: zaalima-api
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zaalima-workflow-workers
+  namespace: zaalima
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zaalima-workflow-workers
+  template:
+    metadata:
+      labels:
+        app: zaalima-workflow-workers
+    spec:
+      terminationGracePeriodSeconds: 300
+      containers:
+        - name: workflow-worker
+          image: zaalima-backend:demo
+          imagePullPolicy: IfNotPresent
+          command: ["node", "--no-node-snapshot", "worker.js"]
+          envFrom:
+            - configMapRef:
+                name: zaalima-config
+          env:
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: zaalima-secrets
+                  key: MONGODB_URI
+          resources:
+            requests:
+              cpu: 100m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: zaalima-workflow-workers
+  namespace: zaalima
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: zaalima-workflow-workers
+  minReplicas: 1
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 75
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      selectPolicy: Max
+      policies:
+        - type: Percent
+          value: 100
+          periodSeconds: 30
+        - type: Pods
+          value: 2
+          periodSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      selectPolicy: Max
+      policies:
+        - type: Percent
+          value: 50
+          periodSeconds: 60
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zaalima-realtime
+  namespace: zaalima
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zaalima-realtime
+  template:
+    metadata:
+      labels:
+        app: zaalima-realtime
+    spec:
+      containers:
+        - name: realtime
+          image: zaalima-realtime:demo
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: websocket
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: zaalima-config
+          env:
+            - name: MONGODB_URI
+              valueFrom:
+                secretKeyRef:
+                  name: zaalima-secrets
+                  key: MONGODB_URI
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            tcpSocket:
+              port: websocket
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: websocket
+            initialDelaySeconds: 30
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zaalima-realtime
+  namespace: zaalima
+spec:
+  selector:
+    app: zaalima-realtime
+  ports:
+    - name: websocket
+      port: 8080
+      targetPort: websocket
+  type: ClusterIP

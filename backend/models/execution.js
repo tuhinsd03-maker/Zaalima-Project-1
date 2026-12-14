@@ -3,7 +3,8 @@ const { ObjectId } =  require("mongodb");
 const createExecutionDocument = ({
     tenantId,
     workflowId,
-    input = {}
+    input = {},
+    triggerEventId
 }) => {
     if(!tenantId || !ObjectId.isValid(tenantId)) {
         throw new Error("A valid tenant ID is required");
@@ -13,7 +14,7 @@ const createExecutionDocument = ({
         throw new Error("A valid workflow ID is required");
     }
 
-    return {
+    const execution = {
         _id: new ObjectId(),
         tenantId: new ObjectId(tenantId),
         workflowId: new ObjectId(workflowId),
@@ -22,6 +23,8 @@ const createExecutionDocument = ({
 
         input,
         nodeExecutions: [],
+        error: null,
+        compensationSummary: null,
 
         startedAt: null,
         completedAt: null,
@@ -29,6 +32,12 @@ const createExecutionDocument = ({
         createdAt: new Date(),
         updatedAt: new Date()
     };
+
+    if (triggerEventId) {
+        execution.triggerEventId = String(triggerEventId);
+    }
+
+    return execution;
 };
 
 module.exports = {

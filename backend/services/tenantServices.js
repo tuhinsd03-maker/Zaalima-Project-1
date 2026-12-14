@@ -55,9 +55,10 @@ const updateTenant = async (id, updateData) => {
         }
     );
 
-    const updatedTenant = await db.collection("tenants").findOne({
-        _id: new ObjectId(id)
-    });
+    const updatedTenant = await db.collection("tenants").findOne(
+        { _id: new ObjectId(id) },
+        { projection: { apiKeyHash: 0 } }
+    );
 
     return updatedTenant;
 };

@@ -1,75 +1,41 @@
-# React + TypeScript + Vite
+# Zaalima Flow
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React and TypeScript workflow dashboard backed by the existing Express, MongoDB, sandbox, and WebSocket services.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Start MongoDB and configure the backend using the existing `backend/.env` file. Keep secrets in that file; the frontend does not read or bundle it.
 
-## React Compiler
+In separate terminals from the project root, start the backend, realtime service, and frontend:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```powershell
+cd backend
+npm start
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+```powershell
+cd realtime-prototype
+npm start
+```
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+```powershell
+npm.cmd run dev
+```
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Open the Vite URL shown in the terminal (normally `http://localhost:5173`) while developing. To have the backend serve the app at `http://localhost:3000`, run `npm.cmd run build` from the project root, then start/restart the backend. The backend serves the built `dist` app at `/` and keeps API routes under `/api`. The Vite development server proxies `/api` to port 3000 and `/ws` to port 8080.
 
+## Frontend integration
+
+- Connect with a tenant API key to view workflows, executions, usage, live traces, and dead letters.
+- Edit an existing workflow from the workflow list, or create a new workflow in the canvas. Save before running.
+- The admin panel uses the existing `x-admin-secret` protected tenant and metrics routes. Admin and tenant keys are held in page memory; tenant keys can be generated and connected from the panel.
+- For separate frontend/backend deployments, set the frontend build variables `VITE_API_URL` and `VITE_WS_URL` to the public API and WebSocket base URLs. Configure the realtime service's `WS_ALLOWED_ORIGINS` to include the frontend origin. These are endpoint settings, not credentials.
+- Kubernetes worker autoscaling resources and staging instructions are in `deploy/k8s/zaalima.yaml` and `docs/WEEK4-OPERATIONS.md`.
+- The local cluster workflow and temporary Secret prompt are documented alongside the Kubernetes manifest; do not put staging values into committed YAML.
+
+## Checks
+
+```powershell
+npm.cmd run lint
+npm.cmd run build
 ```

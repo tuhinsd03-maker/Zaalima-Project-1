@@ -1,6 +1,8 @@
 const { getDB } = require("../config/db");
 const { createWorkflowDocument } = require("../models/workflow");
 const { ObjectId } = require("mongodb");
+const { reserveWorkflowSlot } = require("./tenantQuotaService");
+const metrics = require("./metricsService");
 
 const createWorkflow = async (workflowData) => {
     const db = getDB();
@@ -14,12 +16,41 @@ const createWorkflow = async (workflowData) => {
         throw new Error("Tenant not found");
     }
 
-    const result = await db.collection("workflows").insertOne(workflow);
+    const reservation = await reserveWorkflowSlot(workflow.tenantId.toString());
+    let result;
+    try {
+        result = await db.collection("workflows").insertOne(workflow);
+    } catch (error) {
+        await reservation.cancel();
+        throw error;
+    }
+    metrics.increment("workflows.created");
 
     return {
         ...workflow,
         _id: result.insertedId
     };
+};
+
+const updateWorkflow = async ({ tenantId, workflowId, name, description, nodes, edges }) => {
+    if (!ObjectId.isValid(tenantId) || !ObjectId.isValid(workflowId)) {
+        throw new Error("Invalid workflow ID");
+    }
+    if (typeof name !== "string" || !name.trim()) throw new Error("Workflow name is required");
+
+    const db = getDB();
+    const filter = { _id: new ObjectId(workflowId), tenantId: new ObjectId(tenantId) };
+    const result = await db.collection("workflows").updateOne(filter, {
+        $set: {
+            name: name.trim(),
+            description: typeof description === "string" ? description.trim() : "",
+            nodes,
+            edges,
+            updatedAt: new Date()
+        }
+    });
+    if (!result.matchedCount) throw new Error("Workflow not found");
+    return db.collection("workflows").findOne(filter);
 };
 
 const getTenantWorkflows = async (tenantId) => {
@@ -98,6 +129,7 @@ const validateWorkflowReachability = (nodes, edges) => {
 
 module.exports = {
     createWorkflow,
+    updateWorkflow,
     getTenantWorkflows,
     validateWorkflowReachability
 };

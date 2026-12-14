@@ -82,7 +82,7 @@ const updateTenantController = async (req, res) => {
             });
         }
 
-        const allowedFields = ["name", "plan", "status"];
+        const allowedFields = ["name", "plan", "status", "quotas"];
 
         const updateData = {};
 
@@ -113,6 +113,17 @@ const updateTenantController = async (req, res) => {
             return res.status(400).json({
                 message: "Name, plan and status must be non-empty strings"
             });
+        }
+
+        if (updateData.quotas !== undefined) {
+            const quotaFields = ["maxWorkflows", "maxDailyExecutions", "maxConcurrentExecutions"];
+            if (!updateData.quotas || typeof updateData.quotas !== "object" || Array.isArray(updateData.quotas) ||
+                Object.keys(updateData.quotas).some(field => !quotaFields.includes(field)) ||
+                Object.values(updateData.quotas).some(value => !Number.isSafeInteger(value) || value < 1)) {
+                return res.status(400).json({
+                    message: "quotas must contain positive integer limits for maxWorkflows, maxDailyExecutions, or maxConcurrentExecutions"
+                });
+            }
         }
 
         if (updateData.name !== undefined) {

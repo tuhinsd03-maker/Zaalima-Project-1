@@ -19,7 +19,7 @@ const createExecutionController = async (req, res) => {
         });
 
     } catch (error) {
-        const statusCode =
+        const statusCode = error.code === "TENANT_QUOTA_EXCEEDED" ? 429 :
             error.message === "Workflow not found" ? 404 : 400;
 
         res.status(statusCode).json({

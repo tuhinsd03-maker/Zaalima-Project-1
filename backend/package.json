@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js",
+    "start": "node --no-node-snapshot index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -15,7 +15,11 @@
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
+    "isolated-vm": "^7.0.2",
     "mongodb": "^7.9.0",
     "mongoose": "^9.13.2"
+  },
+  "allowScripts": {
+    "isolated-vm@7.0.2": true
   }
 }

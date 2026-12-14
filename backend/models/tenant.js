@@ -12,6 +12,7 @@ const createTenantDocument = ({ name, slug }) =>
         slug: slug.trim().toLowerCase(),
         status: "active",
         plan: "free",
+        quotas: {},
         createdAt: new Date(),
         updatedAt: new Date()
     };
