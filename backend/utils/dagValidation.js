@@ -9,6 +9,7 @@ const validateWorkflow = (nodes) => {
         "start",
         "task",
         "email",
+        "container",
         "condition",
         "end"
     ];
@@ -50,6 +51,24 @@ const validateWorkflow = (nodes) => {
 
         if (!allowedNodeTypes.includes(nodeType)) {
             errors.push(`Node ${node.id || index} has an invalid nodeType`);
+        }
+
+        if (nodeType === "container") {
+            if (typeof node.data.image !== "string" || !node.data.image.trim()) {
+                errors.push(`Container node ${node.id || index} needs an image`);
+            }
+            let command = node.data.command;
+            if (command === undefined && typeof node.data.commandJson === "string") {
+                try {
+                    command = JSON.parse(node.data.commandJson);
+                } catch {
+                    command = null;
+                }
+            }
+            if (!Array.isArray(command) || command.length < 1 ||
+                command.length > 32 || !command.every(part => typeof part === "string")) {
+                errors.push(`Container node ${node.id || index} needs a command array`);
+            }
         }
 
         if (nodeType === "start") startCount++;

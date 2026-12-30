@@ -60,6 +60,9 @@ type WorkflowNodeData = {
   compensation?: WorkflowWebhook
   transformScript?: string
   retryPolicy?: WorkflowRetryPolicy
+  image?: string
+  commandJson?: string
+  timeoutMs?: number
 }
 
 type WorkflowCanvasNode = Node<WorkflowNodeData>
@@ -97,6 +100,7 @@ const getNodeStyle = (type: string) => {
     start: '#16a34a',
     task: '#6366f1',
     email: '#0ea5e9',
+    container: '#7c3aed',
     condition: '#d97706',
     end: '#dc2626',
   }
@@ -115,6 +119,7 @@ const nodeLibrary = [
   { type: 'start', label: 'Start', icon: 'bi-play-circle', color: '#16a34a' },
   { type: 'task', label: 'Task', icon: 'bi-gear', color: '#6366f1' },
   { type: 'email', label: 'Email', icon: 'bi-envelope', color: '#0ea5e9' },
+  { type: 'container', label: 'Container', icon: 'bi-box', color: '#7c3aed' },
   { type: 'condition', label: 'Condition', icon: 'bi-diagram-3', color: '#d97706' },
   { type: 'end', label: 'End', icon: 'bi-stop-circle', color: '#dc2626' },
 ]
@@ -337,6 +342,11 @@ function WorkflowCanvasContent({ apiKey, onDataChanged, workflowToEdit }: Workfl
               operator: 'equals',
               value: '',
             },
+          }),
+          ...(type === 'container' && {
+            image: 'alpine:3.20',
+            commandJson: '["echo", "hello"]',
+            timeoutMs: 30000,
           }),
         },
         style: getNodeStyle(type),
@@ -582,6 +592,21 @@ function WorkflowCanvasContent({ apiKey, onDataChanged, workflowToEdit }: Workfl
     const updatedNode: WorkflowCanvasNode = {
       ...selectedNode,
       data: { ...selectedNode.data, retryPolicy },
+    }
+    setNodes(currentNodes => currentNodes.map(node => node.id === selectedNode.id ? updatedNode : node))
+    setSelectedNode(updatedNode)
+    setHasValidated(false)
+    markDirty()
+  }
+
+  const updateContainerConfiguration = (
+    field: 'image' | 'commandJson' | 'timeoutMs',
+    value: string | number
+  ) => {
+    if (!selectedNode || selectedNode.data.nodeType !== 'container') return
+    const updatedNode: WorkflowCanvasNode = {
+      ...selectedNode,
+      data: { ...selectedNode.data, [field]: value },
     }
     setNodes(currentNodes => currentNodes.map(node => node.id === selectedNode.id ? updatedNode : node))
     setSelectedNode(updatedNode)
@@ -993,6 +1018,46 @@ function WorkflowCanvasContent({ apiKey, onDataChanged, workflowToEdit }: Workfl
                 </select>
               </div>
             </>
+          )}
+
+          {selectedNode.data.nodeType === 'container' && (
+            <div style={{ marginBottom: '18px' }}>
+              <h4 style={{ marginBottom: '12px' }}>Kubernetes Container Sandbox</h4>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '8px' }}>
+                Container image
+              </label>
+              <input
+                type="text"
+                placeholder="alpine:3.20"
+                value={selectedNode.data.image ?? ''}
+                onChange={event => updateContainerConfiguration('image', event.target.value)}
+                style={{ width: '100%', padding: '10px', border: '1px solid #dcd8f5', borderRadius: '7px', boxSizing: 'border-box' }}
+              />
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, margin: '12px 0 8px' }}>
+                Command (JSON array)
+              </label>
+              <textarea
+                rows={3}
+                placeholder={'["echo", "hello"]'}
+                value={selectedNode.data.commandJson ?? ''}
+                onChange={event => updateContainerConfiguration('commandJson', event.target.value)}
+                style={{ width: '100%', padding: '10px', border: '1px solid #dcd8f5', borderRadius: '7px', boxSizing: 'border-box', fontFamily: 'monospace' }}
+              />
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, margin: '12px 0 8px' }}>
+                Timeout (milliseconds)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={300000}
+                value={selectedNode.data.timeoutMs ?? 30000}
+                onChange={event => updateContainerConfiguration('timeoutMs', Number(event.target.value))}
+                style={{ width: '100%', padding: '10px', border: '1px solid #dcd8f5', borderRadius: '7px', boxSizing: 'border-box' }}
+              />
+              <small style={{ display: 'block', marginTop: '7px', color: '#6b7280' }}>
+                Runs as a restricted Kubernetes Job with a read-only root filesystem and resource limits. Network isolation requires a NetworkPolicy-capable cluster CNI.
+              </small>
+            </div>
           )}
 
           {/* Condition Configuration */}

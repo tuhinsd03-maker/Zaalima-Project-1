@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import {
   DEFAULT_CONTAINER_TIMEOUT_MS,
   DEFAULT_LIMITS,
@@ -10,12 +11,15 @@ import {
   type ContainerRunResult,
   type ExecutionErrorCode,
 } from "../container/runInContainer.js";
+import { runInKubernetes } from "../container/runInKubernetes.js";
 
 /** Largest request body we accept. Stops very large uploads. */
 export const MAX_BODY_BYTES = 64 * 1024;
 
 /** Longest time a caller may ask for. Protects the host from very long jobs. */
 export const MAX_TIMEOUT_MS = 5 * 60 * 1000;
+const MAX_ACTIVE_RUNS = 4;
+let activeRuns = 0;
 
 /** Standard result JSON returned by POST /execute. */
 export type ExecuteResponse = {
@@ -191,11 +195,23 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     return sendJson(res, 200, { status: "ok" });
   }
 
+  const expectedToken = process.env.SANDBOX_INTERNAL_TOKEN;
+  const suppliedToken = req.headers.authorization?.startsWith("Bearer ")
+    ? req.headers.authorization.slice(7)
+    : "";
+  if (!expectedToken || suppliedToken.length !== expectedToken.length ||
+      !timingSafeEqual(Buffer.from(suppliedToken), Buffer.from(expectedToken))) {
+    return sendJson(res, 401, { error: "unauthorized" });
+  }
+
   if (path !== "/execute") {
     return sendJson(res, 404, { error: "not found" });
   }
   if (req.method !== "POST") {
     return sendJson(res, 405, { error: "use POST" });
+  }
+  if (activeRuns >= MAX_ACTIVE_RUNS) {
+    return sendJson(res, 503, { error: "sandbox capacity reached" });
   }
 
   let text: string;
@@ -221,8 +237,15 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     return sendJson(res, 400, { error: parsed.error });
   }
 
-  const result = await runInContainer(parsed.value);
-  return sendJson(res, 200, toExecuteResponse(result));
+  activeRuns++;
+  try {
+    const result = process.env.SANDBOX_RUNTIME === "kubernetes"
+      ? await runInKubernetes(parsed.value)
+      : await runInContainer(parsed.value);
+    return sendJson(res, 200, toExecuteResponse(result));
+  } finally {
+    activeRuns--;
+  }
 }
 
 /** Creates the HTTP server. Call `.listen(...)` on it to start. */

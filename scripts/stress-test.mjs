@@ -5,6 +5,7 @@ const apiKey = process.env.STRESS_TEST_API_KEY
 const workflowId = process.env.STRESS_TEST_WORKFLOW_ID
 const workflowName = process.env.STRESS_TEST_WORKFLOW_NAME
 const concurrency = Number(process.env.STRESS_TEST_CONCURRENCY || 1000)
+const requestTimeoutMs = Number(process.env.STRESS_TEST_REQUEST_TIMEOUT_MS || 600_000)
 const mode = process.env.STRESS_TEST_MODE || 'http'
 const confirmation = 'I_ACKNOWLEDGE_1000_PERSISTED_TEST_EXECUTIONS'
 
@@ -17,13 +18,16 @@ if (!apiKey || (!workflowId && !workflowName)) {
 if (!Number.isSafeInteger(concurrency) || concurrency < 1000) {
   throw new Error('STRESS_TEST_CONCURRENCY must be an integer of at least 1000.')
 }
+if (!Number.isSafeInteger(requestTimeoutMs) || requestTimeoutMs < 1) {
+  throw new Error('STRESS_TEST_REQUEST_TIMEOUT_MS must be a positive integer.')
+}
 if (!['http', 'events'].includes(mode)) throw new Error('STRESS_TEST_MODE must be http or events.')
 
 const request = async (path, init = {}) => {
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
     headers: { 'x-api-key': apiKey, ...init.headers },
-    signal: AbortSignal.timeout(180_000),
+    signal: AbortSignal.timeout(requestTimeoutMs),
   })
   const body = await response.json().catch(() => ({}))
   return { response, body }

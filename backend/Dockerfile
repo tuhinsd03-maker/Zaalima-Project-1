@@ -8,6 +8,10 @@ RUN npm ci --omit=dev
 
 FROM node:26-bookworm-slim AS frontend-build
 WORKDIR /app
+ARG VITE_API_URL=
+ARG VITE_WS_URL=
+ENV VITE_API_URL=${VITE_API_URL}
+ENV VITE_WS_URL=${VITE_WS_URL}
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.json ./

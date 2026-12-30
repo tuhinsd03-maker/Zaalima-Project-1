@@ -5,6 +5,8 @@ type WorkflowNodeData = {
   label: string
   description: string
   nodeType: string
+  image?: string
+  commandJson?: string
 }
 
 export const validateWorkflow = (
@@ -38,6 +40,21 @@ export const validateWorkflow = (
       errors.push(`${node.data.nodeType} node name cannot be empty.`)
     } else if (node.data.label.trim().length < 3) {
       errors.push(`${node.data.nodeType} node name must be at least 3 characters.`)
+    }
+
+    if (node.data.nodeType === 'container') {
+      if (!node.data.image?.trim()) {
+        errors.push('Container node needs an image.')
+      }
+      try {
+        const command = JSON.parse(node.data.commandJson ?? '')
+        if (!Array.isArray(command) || command.length < 1 || command.length > 32 ||
+          !command.every((part) => typeof part === 'string')) {
+          errors.push('Container command must be a JSON array of up to 32 strings.')
+        }
+      } catch {
+        errors.push('Container command must be valid JSON.')
+      }
     }
   })
 

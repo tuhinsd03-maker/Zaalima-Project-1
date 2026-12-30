@@ -21,11 +21,11 @@ This folder holds the **Runtime Sandbox & Reliability** module.
 | Cleanup + startup failures | Week 3 Day 3 done |
 | Resource limits | Week 3 Day 4 done |
 | Execution microservice | Week 3 Day 5 done |
-| Backend integrate + full tests | Week 3 Day 6 done (client module; backend wiring left to team) |
+| Backend integrate + full tests | Week 3 Day 6 done (client module; Kubernetes backend wiring included in this repository) |
 | Container security defaults | Security week Day 1 done |
 | Tenant / execution isolation | Security week Day 2 done |
 | Parallel runs + error codes | Security week Day 3 done |
-| Backend wire-up | Security week Day 4 done (share `executionServices.js` with Tuhin; backend/ not committed) |
+| Backend wire-up | Security week Day 4 done (container workflow node calls the internal execution service) |
 | Final reliability pass | Security week Day 5 done |
 
 ## Why a sandbox
@@ -160,9 +160,9 @@ const step = toStepOutcome(response);
 
 - `executeRemote` never throws. A service that is down, a bad request, or a client wait limit all return `ok: false` with a clear `error`.
 - `toStepOutcome` maps the result to the team's status words (`COMPLETED` / `FAILED`) and a reason.
-## Backend wire-up (Security week, Day 4)
-The `backend/` folder is local-only on this branch (listed in `.gitignore`).
-Share the updated `executionServices.js` with Tuhin on WhatsApp for review.
+## Backend wire-up
+
+The main backend calls the internal execution service for `container` workflow nodes. In Kubernetes, it sends the request to the ClusterIP service using `SANDBOX_EXECUTION_TOKEN`; the service creates the restricted Job and returns bounded command output.
 
 Helper used by that file (also local): `backend/services/containerExecutionClient.js`
 
@@ -177,9 +177,13 @@ Example container node data:
 }
 ```
 
-Set `EXECUTION_SERVICE_URL` (default `http://127.0.0.1:4000`). Start this service with `npm run serve` in `sandbox-reliability` before running a workflow.
+For local Docker mode, set `EXECUTION_SERVICE_URL` (default `http://127.0.0.1:4000`) and start this service with `npm run serve` in `sandbox-reliability` before running a workflow. Kubernetes mode uses `SANDBOX_EXECUTION_URL` in the main backend ConfigMap.
 
-Docker Desktop must be running. Per-user installs may need PATH set, or the runner finds:
+## Kubernetes execution mode
+
+The same HTTP service can use Kubernetes Jobs instead of the Docker CLI by setting `SANDBOX_RUNTIME=kubernetes`. It creates restricted Jobs in `KUBERNETES_JOB_NAMESPACE` (default `zaalima-sandbox-runs`) using the service account mounted in the sandbox-service pod. See `deploy/k8s/sandbox-runtime.yaml` and `docs/WEEK4-OPERATIONS.md` for the RBAC, namespace policies, image build, and deployment steps. NetworkPolicy must be enforced by the cluster CNI for the no-network sandbox guarantee; vanilla Minikube does not enforce it by default.
+
+Docker Desktop must be running only for local Docker mode. Per-user installs may need PATH set, or the runner finds:
 `%LOCALAPPDATA%\\Programs\\DockerDesktop\\resources\\bin\\docker.exe`
 
 ## Container security defaults (Security week, Day 1)

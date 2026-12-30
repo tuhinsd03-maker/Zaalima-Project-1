@@ -17,6 +17,7 @@ data:
   WORKFLOW_EVENT_LISTENER_ENABLED: "false"
   WS_PORT: "8080"
   WS_ALLOWED_ORIGINS: "http://localhost:3000"
+  SANDBOX_EXECUTION_URL: "http://zaalima-sandbox:4000"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -33,6 +34,11 @@ spec:
       labels:
         app: zaalima-api
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: api
           image: zaalima-backend:demo
@@ -54,6 +60,11 @@ spec:
                 secretKeyRef:
                   name: zaalima-secrets
                   key: ADMIN_SECRET
+            - name: SANDBOX_EXECUTION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: zaalima-secrets
+                  key: SANDBOX_EXECUTION_TOKEN
           resources:
             requests:
               cpu: 250m
@@ -61,6 +72,10 @@ spec:
             limits:
               cpu: "1"
               memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           readinessProbe:
             httpGet:
               path: /healthz
@@ -104,6 +119,11 @@ spec:
         app: zaalima-workflow-workers
     spec:
       terminationGracePeriodSeconds: 300
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: workflow-worker
           image: zaalima-backend:demo
@@ -118,6 +138,11 @@ spec:
                 secretKeyRef:
                   name: zaalima-secrets
                   key: MONGODB_URI
+            - name: SANDBOX_EXECUTION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: zaalima-secrets
+                  key: SANDBOX_EXECUTION_TOKEN
           resources:
             requests:
               cpu: 100m
@@ -125,6 +150,10 @@ spec:
             limits:
               cpu: "1"
               memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
@@ -185,6 +214,11 @@ spec:
       labels:
         app: zaalima-realtime
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: realtime
           image: zaalima-realtime:demo
@@ -208,6 +242,10 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           readinessProbe:
             tcpSocket:
               port: websocket

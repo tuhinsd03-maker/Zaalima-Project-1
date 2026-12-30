@@ -58,6 +58,7 @@ if (frontendDirectory) {
 }
 
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || "0.0.0.0";
 const eventListenerEnabled = process.env.WORKFLOW_EVENT_LISTENER_ENABLED !== "false";
 
 const startServer = async () => {
@@ -66,8 +67,8 @@ const startServer = async () => {
         await connectDB();
         if (eventListenerEnabled) startWorkflowEventListener();
 
-        const server = app.listen(PORT, () => {
-            console.log(`Server running on port ${PORT}`);
+        const server = app.listen(PORT, HOST, () => {
+            console.log(`Server running on ${HOST}:${PORT}`);
         });
 
         const shutdown = async () => {

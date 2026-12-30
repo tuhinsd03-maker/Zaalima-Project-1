@@ -1,0 +1,12 @@
+aws_region                = "ap-south-1"
+environment               = "staging"
+vpc_id                    = "vpc-REPLACE_ME"
+public_subnet_ids         = ["subnet-PUBLIC_A", "subnet-PUBLIC_B"]
+private_subnet_ids        = ["subnet-PRIVATE_A", "subnet-PRIVATE_B"]
+app_domain                = "staging.example.com"
+acm_certificate_arn       = "arn:aws:acm:ap-south-1:123456789012:certificate/REPLACE_ME"
+mongodb_uri_secret_arn    = "arn:aws:secretsmanager:ap-south-1:123456789012:secret:zaalima/staging/mongodb-REPLACE_ME"
+admin_secret_arn          = "arn:aws:secretsmanager:ap-south-1:123456789012:secret:zaalima/staging/admin-REPLACE_ME"
+backend_image_tag         = "REPLACE_WITH_COMMIT_SHA"
+realtime_image_tag        = "REPLACE_WITH_COMMIT_SHA"
+allowed_client_cidrs      = ["203.0.113.10/32"]

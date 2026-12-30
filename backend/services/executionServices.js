@@ -6,6 +6,7 @@ const { isIP } = require("node:net");
 const { createExecutionDocument } = require("../models/execution");
 const { assertExecutionTransition } = require("../utils/executionStateMachine");
 const { runUserTransform } = require("./sandboxClient");
+const { runContainerExecution } = require("./containerExecutionClient");
 const { saveDeadLetter } = require("./deadLetterService");
 const { publishTrace } = require("./workflowTraceService");
 const { reserveExecutionCapacity } = require("./tenantQuotaService");
@@ -302,7 +303,7 @@ const evaluateCondition = (condition, input) => {
     }
 };
 
-const executeNode = async (node, input) => {
+const executeNode = async (node, input, execution) => {
     const nodeType = node.data?.nodeType;
 
     switch (nodeType) {
@@ -340,6 +341,31 @@ const executeNode = async (node, input) => {
 
                 return { value, metadata };
             }
+        case "container": {
+            const result = await runContainerExecution(node.data, {
+                tenantId: String(execution.tenantId),
+                executionId: String(execution._id)
+            });
+            const output = result.stdout.trim();
+            let value = result.stdout;
+            try {
+                value = JSON.parse(output);
+            } catch {
+                // Plain-text output remains a valid next-step value.
+            }
+            return {
+                value,
+                metadata: {
+                    containerExecution: {
+                        durationMs: result.durationMs,
+                        exitCode: result.exitCode,
+                        stdout: result.stdout,
+                        stderr: result.stderr,
+                        errorCode: result.errorCode
+                    }
+                }
+            };
+        }
         default:
             throw new Error(`Unsupported node type: ${nodeType}`);
     }
@@ -472,7 +498,7 @@ const runWorkflow = async (execution, nodes, edges, executionOrder) => {
             });
 
             try {
-                const stepResult = await executeNode(node, context);
+                const stepResult = await executeNode(node, context, execution);
                 const output = stepResult.value;
                 context = output;
                 await updateNodeExecution(execution._id, key, {

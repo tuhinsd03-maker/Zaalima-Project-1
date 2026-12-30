@@ -31,11 +31,14 @@ Open the Vite URL shown in the terminal (normally `http://localhost:5173`) while
 - The admin panel uses the existing `x-admin-secret` protected tenant and metrics routes. Admin and tenant keys are held in page memory; tenant keys can be generated and connected from the panel.
 - For separate frontend/backend deployments, set the frontend build variables `VITE_API_URL` and `VITE_WS_URL` to the public API and WebSocket base URLs. Configure the realtime service's `WS_ALLOWED_ORIGINS` to include the frontend origin. These are endpoint settings, not credentials.
 - Kubernetes worker autoscaling resources and staging instructions are in `deploy/k8s/zaalima.yaml` and `docs/WEEK4-OPERATIONS.md`.
+- AWS ECS/Fargate, ECR, HTTPS routing, and worker autoscaling configuration are in `deploy/aws/`.
+- Kubernetes container execution uses restricted short-lived Jobs from the `sandbox-reliability` service; setup notes are in `docs/WEEK4-OPERATIONS.md`.
 - The local cluster workflow and temporary Secret prompt are documented alongside the Kubernetes manifest; do not put staging values into committed YAML.
 
 ## Checks
 
 ```powershell
+npm.cmd test
 npm.cmd run lint
 npm.cmd run build
 ```
